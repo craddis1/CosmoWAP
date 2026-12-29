@@ -23,7 +23,6 @@ class FisherMat(BasePosterior):
         fisher_matrix,
         forecast,
         param_list,
-        term=None,
         config=None,
         name=None,
         per_bin_cov=None,
@@ -36,7 +35,6 @@ class FisherMat(BasePosterior):
         Args:
             fisher_matrix (np.ndarray): The Fisher information matrix
             param_list (list): List of parameter names
-            term (str or list): The term(s) used in the forecast
             config (dict): Configuration used for the forecast (pkln, bkln, etc.)
             name (str): Optional name for this result
         """
@@ -45,7 +43,6 @@ class FisherMat(BasePosterior):
         super().__init__(forecast, param_list, name=name)
 
         self.fisher_matrix = fisher_matrix
-        self.term = term
         self.config = {**(config or {}), "param_specs": self.param_specs}
         self.precondition = precondition
 
@@ -107,7 +104,8 @@ class FisherMat(BasePosterior):
         """Return array of per-bin 1-sigma errors for a per-bin (nuisance) parameter.
 
         Behaviour depends on how the Fisher matrix was built:
-        - Schur path (`marginalize_per_bin=True`): returns sqrt(diag(inv(F_BB[k]))),
+        - Schur path (`marginalize_per_bin=True`): returns sqrt(diag(inv(F_BB)[k])), bin k's
+          block of the inverse per-bin block (just inv(F_BB[k]) unless a prior couples bins),
           i.e. errors conditional on global params held **fixed** at their fiducial
           values. Intended as a diagnostic for nuisance constraints only.
         - Full-matrix path (`marginalize_per_bin=False`): returns fully-marginalised
@@ -118,7 +116,7 @@ class FisherMat(BasePosterior):
             raise ValueError(f"Parameter {param} not in per_bin_param_list {self.per_bin_param_list}")
 
         if self.per_bin_cov is not None:
-            # Schur path — conditional diagnostic from inv(F_BB[k])
+            # Schur path — conditional diagnostic from inv(F_BB)[k]
             idx = self.per_bin_param_list.index(param)
             return np.sqrt(self.per_bin_cov[:, idx, idx])
 
@@ -160,7 +158,6 @@ class FisherMat(BasePosterior):
             fisher_matrix=J.T @ self.fisher_matrix @ J,
             forecast=self.forecast,
             param_list=new_params,
-            term=self.term,
             config=config,
             name=self.name,
             per_bin_cov=self.per_bin_cov,
@@ -184,7 +181,6 @@ class FisherMat(BasePosterior):
             F_new,
             self.forecast,
             self.param_list,
-            term=self.term,
             config=self.config,
             name=self.name,
             per_bin_cov=self.per_bin_cov,
@@ -211,7 +207,6 @@ class FisherMat(BasePosterior):
             F_new,
             self.forecast,
             self.param_list,
-            term=self.term,
             config=self.config,
             name=self.name,
             per_bin_cov=self.per_bin_cov,
@@ -244,7 +239,9 @@ class FisherMat(BasePosterior):
         """Print summary of Fisher matrix results."""
         print(f"\n=== Fisher Matrix Results: {self.name} ===")
         print(f"Parameters: {self.param_list}")
-        print(f"Term(s): {self.term}")
+        for name in ("kernels", "terms", "bk_kernels", "bk_terms"):
+            if self.config.get(name):
+                print(f"{name}: {self.config[name]}")
         print("\n1-sigma errors:")
         for i, param in enumerate(self.param_list):
             print(f"  σ({param}) = {self.errors[i]:.4f}")
@@ -308,26 +305,15 @@ class FisherMat(BasePosterior):
         Plot parameter errors as a bar chart.
         parameters
         Args:
-            relative (bool): Plot relative errors (σ/|mean|) if True
+            relative (bool): Plot relative errors (σ/|fiducial|) if True - leaves out params with a zero fiducial
             figsize (tuple): Figure size
         """
         fig, ax = plt.subplots(figsize=figsize)
 
         if relative:
-            # Compute relative errors (avoid division by zero)
-            mean_values = np.zeros(len(self.param_list))  # Could be modified to use actual means
-            rel_errors = []
-            labels = []
-            for i, param in enumerate(self.param_list):
-                if abs(mean_values[i]) > 1e-10:
-                    rel_errors.append(self.errors[i] / abs(mean_values[i]))
-                    labels.append(param)
-                else:
-                    rel_errors.append(self.errors[i])
-                    labels.append(param)
-
-            ax.bar(labels, rel_errors)
-            ax.set_ylabel("Relative Error (σ/|μ|)")
+            labels = [param for param in self.param_list if self.fiducial[param] != 0]
+            ax.bar(labels, [self.get_error(param) / abs(self.fiducial[param]) for param in labels])
+            ax.set_ylabel("Relative Error (σ/|fiducial|)")
             ax.set_title(f"Relative Parameter Errors: {self.name}")
         else:
             ax.bar(self.param_list, self.errors)
@@ -407,7 +393,6 @@ class FisherMat(BasePosterior):
             filename,
             fisher_matrix=self.fisher_matrix,
             param_list=self.param_list,
-            term=self.term,
             config=self.config,
             name=self.name,
             per_bin_cov=self.per_bin_cov,
@@ -428,7 +413,6 @@ class FisherMat(BasePosterior):
             data["fisher_matrix"],
             forecast,
             get("param_list"),
-            term=get("term"),
             config=get("config"),
             name=get("name"),
             per_bin_cov=data["per_bin_cov"] if data["per_bin_cov"].shape != () else None,

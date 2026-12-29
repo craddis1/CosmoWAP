@@ -28,19 +28,41 @@ If you use anything related to integrated effects or multi-tracer/luminosity fun
 
 .. code-block:: bibtex
 
-   @ARTICLE{2025arXiv251109466A,
+   @ARTICLE{2026JCAP...06..039A,
          author = {{Addis}, Chris and {Guedezounme}, S{\^e}cloka L. and {Hammond}, Jessie and {Clarkson}, Chris and {Montano}, Federico and {Camera}, Stefano and {Jolicoeur}, Sheean and {Maartens}, Roy},
          title = "{Unbiased analysis of primordial non-Gaussianity: the multipoles of the full relativistic power spectrum}",
-         journal = {arXiv e-prints},
-      keywords = {Cosmology and Nongalactic Astrophysics},
-            year = 2025,
-         month = nov,
-            eid = {arXiv:2511.09466},
-         pages = {arXiv:2511.09466},
-            doi = {10.48550/arXiv.2511.09466},
+         journal = {\jcap},
+            year = 2026,
+         month = jun,
+         volume = {2026},
+         number = {6},
+            eid = {039},
+         pages = {039},
+            doi = {10.1088/1475-7516/2026/06/039},
    archivePrefix = {arXiv},
          eprint = {2511.09466},
    primaryClass = {astro-ph.CO},
-         adsurl = {https://ui.adsabs.harvard.edu/abs/2025arXiv251109466A},
+         adsurl = {https://ui.adsabs.harvard.edu/abs/2026JCAP...06..039A},
+         adsnote = {Provided by the SAO/NASA Astrophysics Data System}
+   }
+
+If you use anything related to PNG, HODs or the forecasting routines please also cite:
+
+.. code-block:: bibtex
+
+   @ARTICLE{2026arXiv261126488A,
+         author = {{Addis}, Chris and {Clarkson}, Chris and {Karagiannis}, Dionysios},
+         title = "{Constraints and biases: impact of light-cone effects on power spectrum and bispectrum forecasts}",
+         journal = {arXiv e-prints},
+      keywords = {Cosmology and Nongalactic Astrophysics},
+            year = 2026,
+         month = nov,
+            eid = {arXiv:2611.26488},
+         pages = {arXiv:2611.26488},
+            doi = {10.48550/arXiv.2611.26488},
+   archivePrefix = {arXiv},
+         eprint = {2611.26488},
+   primaryClass = {astro-ph.CO},
+         adsurl = {https://ui.adsabs.harvard.edu/abs/2026arXiv261126488A},
          adsnote = {Provided by the SAO/NASA Astrophysics Data System}
    }

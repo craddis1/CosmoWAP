@@ -85,6 +85,17 @@ def _terms(fields, los_leg, orders, perms, los_mode):
                         yield _Term(c, a, b, pa, pb, pc)
 
 
+def _leads(term):
+    """Whether get_multipoles_int_fast keeps a term past k_full: ISS but for the two-point layout (post-Born, kappa^2),
+    and the IIS terms where the integrated first order field is the mode the second order one lenses, so the two
+    lensings correlate"""
+    first, layout = term[3:5], term.part_c
+    n_int = first.count("I") + (layout != "S")
+    if n_int < 2:
+        return layout != "two"
+    return n_int == 2 and (first, layout) in ((("S", "I"), "mix_b"), (("I", "S"), "mix_a"))
+
+
 def _nodes(term, los_leg, los_mode):
     """The quadrature node variables of a term - c is the one point both modes share in the I1 layout. Those in det M
     come last, so the innermost (Filon) one is a rescaling whenever there is one"""

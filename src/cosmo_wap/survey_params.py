@@ -187,14 +187,16 @@ class SurveyParams:
             if fraction is not None and not 0 < fraction < 1:
                 raise ValueError("fraction is the bright fraction n_B/n_T - it must lie in (0, 1).")
 
-            self.split = split  # store for later
-            self.fraction = fraction
-            self.bright = utils.copy(self)  # bright
-            self.faint = utils.copy(self)  # faint
-            if not self.need_hod:  # get faint from bright and total sample.
-                return self._get_faint(split) if fraction is None else self._get_fraction(fraction)
-            else:
-                return self
+            tracer = utils.copy(self)  # so self stays the total sample
+            tracer.split = split  # store for later
+            tracer.fraction = fraction
+            if self.need_hod:  # ClassWAP does the split
+                return tracer
+
+            self.bright = utils.copy(tracer)
+            self.faint = utils.copy(tracer)
+            # get faint from bright and total sample.
+            return self._get_faint(split) if fraction is None else self._get_fraction(fraction)
 
         def load_SKAO_data(self):
             module_dir = os.path.dirname(os.path.abspath(__file__))
@@ -385,7 +387,7 @@ class SurveyParams:
             log_n_g = CachedSpline(zz_data, np.log(n_g_data))
             self.n_g = lambda xx: np.exp(log_n_g(xx))
 
-        def BF_split(self, split):
+        def BF_split(self, split=None, fraction=None):
             raise ValueError(
                 "SPHEREx takes n_g from the survey, not from its luminosity function, so a "
                 "bright/faint split would be inconsistent - use two of the five subsamples "

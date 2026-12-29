@@ -11,12 +11,13 @@ import logging
 from typing import TYPE_CHECKING, Any, Callable
 
 import numpy as np
+from scipy.linalg import block_diag, solve
 from tqdm import tqdm
 
 logger = logging.getLogger(__name__)
 
 import cosmo_wap as cw
-from cosmo_wap.lib import utils
+from cosmo_wap.lib import lf_priors, utils
 
 from . import triangle_bins
 from .amplitudes import KERNEL_NAMES, as_list, resolve_signal, validate_kernel_amplitudes
@@ -388,6 +389,7 @@ class FullForecast:
                 bkln=bkln,
                 param=param,
                 param2=param2,
+                m=m,
                 t=t,
                 r=r,
                 s=s,
@@ -395,6 +397,7 @@ class FullForecast:
                 kernels=kernels,
                 mu_grid=mu_grid,
                 bk_kernels=bk_kernels,
+                bk_max=self.bk_max_list[i],
                 **kwargs,
             )
         return snr
@@ -678,15 +681,20 @@ class FullForecast:
             param_list_names.append(param)
         return param_list_names
 
-    def build_lf_prior(
-        self, per_bin_params: list[str], bias_prior: bool | object = True, **prior_kwargs: Any
+    def build_bias_prior(
+        self,
+        per_bin_params: list[str],
+        bias_prior: bool | object | list = True,
+        bins: np.ndarray | list[int] | None = None,
+        **prior_kwargs: Any,
     ) -> np.ndarray:
-        """Per-bin Gaussian prior Fisher blocks on n_evol (or b_e) and Q - forward-modelled LF errors by default.
+        """Gaussian prior Fisher on the per-bin n_evol (or b_e) and Q - forward-modelled LF errors by default.
 
         Builds (or uses) a LFBiasPrior, evaluates the joint covariance of its
-        selection-function components at each bin centre (self.z_mid) and returns the
+        selection-function components at the bin centres (self.z_mid) and returns the
         inverse (prior Fisher) scattered into the matching slots of per_bin_params - shape
-        (N_bins, N_B, N_B), ready to add onto the per-bin blocks. per_bin params with no
+        (N*N_B, N*N_B) over the N bins, bin by bin as the full Fisher's per-bin block. Block diagonal
+        unless the prior couples redshifts (LFBiasPrior, GPBiasPrior). per_bin params with no
         matching component (e.g. b_1) get a zero prior.
 
         Components are 'n_evol'/'be'/'Q' for a single tracer, or the per-tracer 'Xn_evol','Xbe','XQ',...
@@ -695,32 +703,30 @@ class FullForecast:
         joint covariance.
 
         bias_prior: True to build from the survey's luminosity function, or a pre-built
-            LFBiasPrior/SelectionPrior instance. prior_kwargs are forwarded to LFBiasPrior.
+            LFBiasPrior/SelectionPrior/GPBiasPrior instance - or a list of them, whose prior Fishers add.
+            prior_kwargs are forwarded to LFBiasPrior.
+        bins: the bins to build it for (default all) - the prior's marginal on them, i.e. the inverse of its
+            covariance restricted to those bins, not the restriction of the full prior Fisher. For a list, add
+            the prior Fishers over all bins before marginalising.
         """
-        from cosmo_wap.lib.lf_priors import LFBiasPrior
+        prior = lf_priors.bias_precision(
+            bias_prior, per_bin_params, self.z_mid, self.cosmo_funcs.survey_params, **prior_kwargs
+        )
+        return prior if bins is None else self._marginal_prior(prior, bins)
 
-        if bias_prior is True:  # else a pre-built prior (LFBiasPrior or ConstantBiasPrior)
-            survey = next((s for s in self.cosmo_funcs.survey_params if hasattr(s, "LF")), None)
-            if survey is None:
-                raise ValueError("No survey with a luminosity function found - cannot build lf_prior.")
-            bias_prior = LFBiasPrior.from_survey(survey, **prior_kwargs)
+    build_lf_prior = build_bias_prior  # old spelling
 
-        # so we want to apply prior on per bin params - Q, be etc
-        targets = [p for p in per_bin_params if p in bias_prior.components]
-        if not targets:
-            raise ValueError(
-                f"lf_prior needs per_bin_params overlapping the forward-modelled "
-                f"components {bias_prior.components}; got {per_bin_params}."
-            )
-
-        cov = bias_prior.covariance(self.z_mid, targets)  # (N_bins, len(targets), len(targets))
-        idx = [per_bin_params.index(t) for t in targets]  # their slots in the per-bin block
-
-        N_B = len(per_bin_params)
-        prior = np.zeros((self.N_bins, N_B, N_B))
-        for k in range(self.N_bins):
-            prior[k][np.ix_(idx, idx)] = np.linalg.inv(cov[k])
-        return prior
+    def _marginal_prior(self, prior: np.ndarray, bins: np.ndarray | list[int]) -> np.ndarray:
+        """Marginalise the combined prior Fisher over the bins left out, keeping the requested bin order."""
+        slots = np.arange(len(prior)).reshape(self.N_bins, -1)
+        keep = slots[bins].ravel()
+        # Only marginalise parameters with a prior - b_1 etc. would give a singular block.
+        drop = np.setdiff1d(np.flatnonzero(np.diag(prior)), keep)
+        marginal = prior[np.ix_(keep, keep)]
+        cross = prior[np.ix_(keep, drop)]
+        if np.any(cross):
+            marginal -= cross @ solve(prior[np.ix_(drop, drop)], cross.T, assume_a="pos")
+        return marginal
 
     def build_ssc_prior(self, per_bin_params: list[str]) -> np.ndarray:
         """Per-bin prior Fisher 1/sigma_b^2 on 'delta_b', the bin's super-sample mode (see core.Forecast.sigma_b2) -
@@ -731,15 +737,34 @@ class FullForecast:
             prior[k, i, i] = 1 / self.get_pk_bin(k).sigma_b2()
         return prior
 
-    def _per_bin_prior(self, per_bin_params: list[str], lf_prior: bool | object) -> np.ndarray:
-        """The prior Fisher on the per-bin blocks, (N_bins, N_B, N_B) - lf_prior's (build_lf_prior) and delta_b's
-        (build_ssc_prior), zeros for neither (get_fish and get_cumulative_fish)"""
-        prior = np.zeros((self.N_bins, len(per_bin_params), len(per_bin_params)))
-        if lf_prior is not False and per_bin_params:
-            prior += self.build_lf_prior(per_bin_params, bias_prior=lf_prior)
+    def _per_bin_prior(self, per_bin_params: list[str], bias_prior: bool | object | list) -> np.ndarray | None:
+        """Full prior Fisher on the per-bin block, with the selection and delta_b priors added once.
+        None without per-bin params"""
+        if not per_bin_params:
+            if bias_prior is not False:
+                raise ValueError("bias_prior needs matching per_bin_params.")
+            return None
+        if bias_prior is False:
+            prior = np.zeros((self.N_bins * len(per_bin_params),) * 2)
+        else:
+            prior = self.build_bias_prior(per_bin_params, bias_prior)
         if "delta_b" in per_bin_params:
-            prior += self.build_ssc_prior(per_bin_params)
+            prior += block_diag(*self.build_ssc_prior(per_bin_params))
         return prior
+
+    @staticmethod
+    def _join_per_bin_blocks(F_AB, F_BB, prior):
+        """Every bin's per-bin block as one, with the prior."""
+        return np.concatenate(F_AB, axis=1), block_diag(*F_BB) + prior
+
+    @staticmethod
+    def _schur(F_AA, F_AB, F_BB, precondition):
+        # Schur complement over the whole per-bin block: F_marg = F_AA - F_AB @ inv(F_BB) @ F_AB.T
+        # and likewise B_marg = B_A - F_AB @ inv(F_BB) @ B_B. F_BB is block diagonal - each bin on its own,
+        # i.e. a sum over bins - unless a prior couples them
+        cov = utils.solve_preconditioned(F_BB, precondition)
+        weights = F_AB @ cov
+        return F_AA - weights @ F_AB.T, cov, weights
 
     def get_fish(
         self,
@@ -763,7 +788,7 @@ class FullForecast:
         stencil: int = 5,
         mu_grid: list | None = None,
         bk_mu_grid: list | None = None,
-        lf_prior: bool | object = False,
+        bias_prior: bool | object | list = False,
         terms: str | list[str] | None = None,
         bk_terms: str | list[str] | None = None,
         t: int = 0,
@@ -787,11 +812,12 @@ class FullForecast:
             With marginalize_per_bin=False the full block matrix is returned with expanded
             names like "b_1[n]". for the nth bin
 
-        lf_prior: add a prior on the per-bin selection functions n_evol (or b_e) and Q (see
+        bias_prior: add a prior on the per-bin selection functions n_evol (or b_e) and Q (see
             cosmo_wap.lib.lf_priors), injected into the per-bin blocks before
             marginalisation. Requires the matching per_bin_params ('n_evol'/'Q' or 'be'/'Q' single tracer,
             'XQ'/'YQ' etc. for a bright/faint split). Pass True to forward-model it from the luminosity-function
-            fit errors, or a pre-built LFBiasPrior/SelectionPrior instance.
+            fit errors, or a pre-built LFBiasPrior/SelectionPrior instance - or a GPBiasPrior. LFBiasPrior and
+            GPBiasPrior couple the bins. A list of them adds their prior Fishers, e.g. [True, GPBiasPrior(...)].
 
         stencil: finite-diff order for parameter derivatives. 5 (default) is the five-point
             stencil; 3 is a central difference (2 evals instead of 4, ~2x faster, lower accuracy).
@@ -818,10 +844,13 @@ class FullForecast:
             Gauss-Legendre grid (see get_mu_grid); GL=False falls back to the trapezoid
             grid, which needs n_mu of a few hundred to match it. The sampler defaults
             n_p to 1000 instead - see Sampler.__init__.
-        bk_kernels: the same for the bispectrum, summed onto bk_terms - kernels with a second order part,
-            e.g. ['N','LP'] replaces NPP/GR1/GR2 ('I' has none yet). Defaults to those of kernels. B(mu,phi) is
-            computed once per tracer combo and projected to each multipole. [] for none, e.g. to use the analytic
-            bispectrum through bk_terms.
+        bk_kernels: the same for the bispectrum, summed onto bk_terms, e.g. ['N','LP'] replaces NPP/GR1/GR2.
+            Defaults to the local ones of kernels. B(mu,phi) is computed once per tracer combo and projected to each
+            multipole. [] for none, e.g. to use the analytic bispectrum through bk_terms.
+            Integrated kernels ('I', 'L', ...) only when named here, with the local ones - they take minutes. Only
+            their own amplitude, e.g. bias_list='I', sees them: every other derivative is of the local kernels. 'I' is
+            incomplete - the second order part is lensing only, and radial_window has no bispectrum yet. See
+            bk.combined.bk_kernel_multipoles.
         bk_mu_grid: [n_mu, n_phi], the (mu, phi) grid for bk_kernels. Defaults (None, or a None entry) to
             numeric_mu.bk.get_multipoles' 16 x 16. Local kernels without FoG are exact at 8 x 8, which
             the sampler defaults to instead - see Sampler.__init__.
@@ -833,13 +862,14 @@ class FullForecast:
             take precedence over analytic terms with the same name. A kernel absent from a probe
             contributes zero there; kernels still need the implementation required by that probe.
         """
+        bias_prior = lf_priors.resolve_bias_prior(bias_prior, kwargs)
         # the set-up as called, so FisherMat.compute_biases reruns exactly this - first, before any argument is rebound.
-        # Not the bias lists, nor lf_prior: it only adds to the per-bin blocks, which the conditional bias holds fixed
+        # Not the bias lists, nor bias_prior: it only adds to the per-bin blocks, which the conditional bias holds fixed
         # (and a prior object need not pickle with the config)
         fish_args = {
             name: value
             for name, value in locals().items()
-            if name not in ("self", "bias_list", "bk_bias_list", "verbose", "lf_prior", "kwargs")
+            if name not in ("self", "bias_list", "bk_bias_list", "verbose", "bias_prior", "kwargs")
         } | kwargs
 
         self.stencil = stencil  # read by _precompute_cache and five_point_stencil
@@ -913,6 +943,12 @@ class FullForecast:
                 B_A[:] += self._fisher_block(derivs, inv_covs, k, i_A, i_b, pkln, bkln).T
                 B_B[:, k] = self._fisher_block(derivs, inv_covs, k, i_B, i_b, pkln, bkln).T
 
+        # Forward-modelled luminosity-function prior on the per-bin b_e/Q blocks - built before the precompute, so a
+        # bad bias_prior fails fast. The per-bin b_e/Q derivative is additive in absolute bias units (see core.py),
+        # so the prior covariance from the MC push-forward adds straight onto F_BB - the whole per-bin block,
+        # ordered bin by bin, since LFBiasPrior and GPBiasPrior couple bins.
+        prior = self._per_bin_prior(per_bin_params, bias_prior)
+
         # Precompute - each bin assembled as it is done
         derivs, inv_covs = self._precompute_derivatives_and_covariances(
             all_param_list,
@@ -942,12 +978,6 @@ class FullForecast:
         self.derivs = derivs
         self.inv_covs = inv_covs
 
-        # Forward-modelled luminosity-function prior on the per-bin b_e/Q blocks.
-        # The per-bin b_e/Q derivative is additive in absolute bias units (see core.py),
-        # so the prior covariance from the MC push-forward adds straight onto F_BB[k].
-        if N_B:
-            F_BB += self._per_bin_prior(per_bin_params, lf_prior)
-
         # conditional shift B_i/F_ii (all other params and per-bin nuisance fixed) - Addis et al. 2025 convention
         bias = [dict(zip(param_list_names, B / np.diag(F_AA))) for B in B_A] if bias_list else None
 
@@ -962,19 +992,11 @@ class FullForecast:
                 F_AA, self, param_list, config=config, precondition=precondition
             )  # without any per-bin params, just return the global parameter block
 
+        F_AB_full, F_BB_full = self._join_per_bin_blocks(F_AB, F_BB, prior)
         if marginalize_per_bin:
-            # Schur complement: F_marg = F_AA - sum_k F_AB[k] @ inv(F_BB[k]) @ F_AB[k].T
-            # and likewise B_marg = B_A - sum_k F_AB[k] @ inv(F_BB[k]) @ B_B[k]
-            per_bin_cov = np.zeros((N_bins, N_B, N_B))
-            F_marg = F_AA.copy()
-            B_marg = None if B_A is None else B_A.copy()
-            for k in range(N_bins):
-                Fbb_inv = utils.solve_preconditioned(F_BB[k], precondition)
-                per_bin_cov[k] = Fbb_inv
-                F_marg -= F_AB[k] @ Fbb_inv @ F_AB[k].T
-                if B_marg is not None:
-                    B_marg -= (F_AB[k] @ Fbb_inv @ B_B[:, k].T).T
-            config["B"] = B_marg
+            F_marg, Fbb_inv, weights = self._schur(F_AA, F_AB_full, F_BB_full, precondition)
+            per_bin_cov = np.einsum("kikj->kij", Fbb_inv.reshape(N_bins, N_B, N_bins, N_B))  # each bin's own block
+            config["B"] = None if B_A is None else B_A - (weights @ B_B.reshape(N_b, -1).T).T
             return FisherMat(
                 F_marg,
                 self,
@@ -987,14 +1009,7 @@ class FullForecast:
 
         # Full block matrix: [globals, per_bin_bin0, per_bin_bin1, ...]
         # Build it!
-        N_full = N_A + N_B * N_bins
-        F_full = np.zeros((N_full, N_full))
-        F_full[:N_A, :N_A] = F_AA
-        for k in range(N_bins):
-            sl = slice(N_A + k * N_B, N_A + (k + 1) * N_B)
-            F_full[:N_A, sl] = F_AB[k]
-            F_full[sl, :N_A] = F_AB[k].T
-            F_full[sl, sl] = F_BB[k]
+        F_full = np.block([[F_AA, F_AB_full], [F_AB_full.T, F_BB_full]])
         if B_A is not None:  # same ordering as F_full: globals, then per-bin params bin by bin
             config["B"] = np.concatenate([B_A, B_B.reshape(N_b, N_bins * N_B)], axis=1)
         # sure we could have some better naming convention
@@ -1024,7 +1039,7 @@ class FullForecast:
         pinv_rtol: float | None = 1e-10,
         use_cache: bool = True,
         cumulative: bool = True,
-        lf_prior: bool | object = False,
+        bias_prior: bool | object | list = False,
         terms: str | list[str] | None = None,
         bk_terms: str | list[str] | None = None,
         t: int = 0,
@@ -1041,17 +1056,20 @@ class FullForecast:
           get_fish(..., marginalize_per_bin=True).
         - cumulative=False: entry k uses bin k alone (each redshift bin in isolation).
 
-        This exploits the fact that the Schur-marginalised Fisher is additive over bins:
+        Without a prior coupling bins the Schur-marginalised Fisher is additive over bins:
             G_k     = F_AA_k - F_AB_k @ inv(F_BB_k) @ F_AB_k.T
             F_cum_K = sum_{k<=K} G_k
-        so the per-bin blocks just need to be accumulated (or used as-is when cumulative=False).
+        LFBiasPrior and GPBiasPrior couple them, so each entry instead marginalises the per-bin block of its bins
+        jointly, under the prior's marginal on those bins (see build_bias_prior) - which is the sum above when nothing
+        couples them.
 
         param_list: global parameter(s) shared across bins (e.g. "fNL").
         per_bin_params: nuisance parameters that take an independent value per bin and are
             marginalised over within each bin (e.g. bias parameters).
-        lf_prior: add a prior on the per-bin n_evol (or b_e) and Q (see get_fish).
+        bias_prior: add a prior on the per-bin n_evol (or b_e) and Q (see get_fish).
         kernels, bk_kernels, terms, bk_terms: the signal, as get_fish.
         """
+        bias_prior = lf_priors.resolve_bias_prior(bias_prior, kwargs)
         if not isinstance(param_list, list):
             param_list = [param_list]
 
@@ -1059,33 +1077,32 @@ class FullForecast:
 
         kernels, bk_kernels, terms, bk_terms = resolve_signal(kernels, bk_kernels, terms, bk_terms, pkln, bkln)
 
-        param_list_names = self._rename_composite_params(param_list)
-
         N_A = len(param_list)
         N_B = len(per_bin_params)
         N_bins = len(self.z_bins)
 
         all_param_list = param_list + per_bin_params
 
-        # forward-modelled luminosity-function prior on the per-bin b_e/Q blocks (see get_fish)
-        prior = self._per_bin_prior(per_bin_params, lf_prior)
+        # forward-modelled luminosity-function prior on the per-bin b_e/Q blocks (see get_fish) - for each entry, its
+        # marginal on the entry's bins (see docstring). Built before the precompute, so a bad bias_prior fails fast, with
+        # the LF push-forward drawn and delta_b's sigma_b^2 computed once rather than per entry
+        entries = [np.arange(k + 1) if cumulative else np.array([k]) for k in range(N_bins)]  # bins 0..k, or bin k
+        prior = self._per_bin_prior(per_bin_params, bias_prior)
 
-        # Per-bin marginalised global block G_k (see docstring)
-        G = np.zeros((N_bins, N_A, N_A))
+        # each bin's global, cross and per-bin Fisher blocks
+        F_AA = np.zeros((N_bins, N_A, N_A))
+        F_AB = np.zeros((N_bins, N_A, N_B))
+        F_BB = np.zeros((N_bins, N_B, N_B))
 
         def assemble_bin(k: int, derivs: list, inv_covs: list) -> None:
-            """G_k as soon as bin k is precomputed - so its non-Gaussian inverse covariance can be dropped (see
+            """Bin k's blocks as soon as it is precomputed - so its non-Gaussian inverse covariance can be dropped (see
             _precompute_derivatives_and_covariances)"""
             i_A, i_B = range(N_A), range(N_A, N_A + N_B)  # global and per-bin params in all_param_list
-            F_AA_k = self._fisher_block(derivs, inv_covs, k, i_A, i_A, pkln, bkln)
+            F_AA[k] = self._fisher_block(derivs, inv_covs, k, i_A, i_A, pkln, bkln)
 
             if N_B:
-                F_AB_k = self._fisher_block(derivs, inv_covs, k, i_A, i_B, pkln, bkln)
-                F_BB_k = self._fisher_block(derivs, inv_covs, k, i_B, i_B, pkln, bkln) + prior[k]
-                Fbb_inv = utils.solve_preconditioned(F_BB_k, precondition)
-                G[k] = F_AA_k - F_AB_k @ Fbb_inv @ F_AB_k.T
-            else:
-                G[k] = F_AA_k
+                F_AB[k] = self._fisher_block(derivs, inv_covs, k, i_A, i_B, pkln, bkln)
+                F_BB[k] = self._fisher_block(derivs, inv_covs, k, i_B, i_B, pkln, bkln)
 
         derivs, inv_covs = self._precompute_derivatives_and_covariances(
             all_param_list,
@@ -1111,7 +1128,13 @@ class FullForecast:
         self.derivs = derivs
         self.inv_covs = inv_covs  # without the non-Gaussian inverses, dropped bin by bin
 
-        F_out = np.cumsum(G, axis=0) if cumulative else G  # F_out[k] uses bins 0..k, or bin k alone
+        F_out = []  # F_out[k] uses bins 0..k, or bin k alone
+        for bins in entries:
+            F = F_AA[bins].sum(axis=0)
+            if N_B:  # Schur complement over the entry's whole per-bin block, as get_fish
+                F_AB_b, F_BB_b = self._join_per_bin_blocks(F_AB[bins], F_BB[bins], self._marginal_prior(prior, bins))
+                F, _, _ = self._schur(F, F_AB_b, F_BB_b, precondition)
+            F_out.append(F)
 
         config = {"terms": terms, "pkln": pkln, "bkln": bkln, "t": t, "r": r, "s": s, "sigma": sigma, "bias": None}
         config.update(kernels=kernels, bk_kernels=bk_kernels, bk_terms=bk_terms)

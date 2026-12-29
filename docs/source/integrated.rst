@@ -78,7 +78,7 @@ Usage
 Use in Forecasting
 ^^^^^^^^^^^^^^^^^^
 
-In forecasts the integrated kernels go in ``kernels``: ``kernels=['N', 'LP', 'I']`` is equivalent to the analytic ``terms=['NPP', 'GR1', 'GR2', 'IntNPP', 'IntInt']`` but much faster. ``'I'`` has no second-order kernel yet, so the bispectrum leaves it out (``bk_kernels`` defaults to ``['N', 'LP']`` there). See :ref:`available-terms`.
+In forecasts the integrated kernels go in ``kernels``: ``kernels=['N', 'LP', 'I']`` is equivalent to the analytic ``terms=['NPP', 'GR1', 'GR2', 'IntNPP', 'IntInt']`` but much faster. The bispectrum leaves ``'I'`` out unless it is named in ``bk_kernels`` (which defaults to ``['N', 'LP']`` there), as it is slow and its second-order part is lensing only - see :ref:`bk-kernels`. See :ref:`available-terms`.
 
 Analytic :math:`\mu` Pipeline
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~

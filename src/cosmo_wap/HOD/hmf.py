@@ -177,8 +177,9 @@ class HMF:
             coef = (-self.pc.nu_func(zz)) ** N / (self.pc.delta_c**N * self.pc.multiplicity(zz))
             # computes derivatives of the multiplicity function
             deriv = self.pc.multiplicity(zz)
+            dnu = np.gradient(self.pc.nu_func(zz), axis=0)  # nu is (R,z), so divide each redshift by its own spacing
             for _ in range(N):
-                deriv = np.gradient(deriv, self.pc.nu_func(zz), axis=0)
+                deriv = np.gradient(deriv, axis=0) / dnu
 
             return coef * deriv
 
@@ -242,5 +243,5 @@ class HMF:
             delta_c = self.pc.delta_c
 
             part1 = q * nu**2 * (q * nu**2 - 3) / delta_c**2
-            part2 = (1 + 2 * p + 2 * (q * nu**2 - 1)) * (2 * p) / (delta_c**2 * (1 + q * nu**2) ** p)
+            part2 = (1 + 2 * p + 2 * (q * nu**2 - 1)) * (2 * p) / (delta_c**2 * (1 + (q * nu**2) ** p))
             return part1 + part2

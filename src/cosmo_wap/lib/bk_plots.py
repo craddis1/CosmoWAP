@@ -9,6 +9,7 @@ from tqdm import tqdm
 
 import cosmo_wap as cw
 import cosmo_wap.bk as bk
+from cosmo_wap.lib import utils
 
 # use colourblind firednly colours
 prop_cycle = plt.rcParams["axes.prop_cycle"]
@@ -340,7 +341,7 @@ def plot_rs_multi(term, l, cosmo_funcs, zz, size=500, vmax=None, vmin=None, log=
 def plot_3x2(surveys, first=True):
     fig, axs = plt.subplots(nrows=3, ncols=2, figsize=(10, 8))
 
-    cosmo = cw.utils.get_cosmo()
+    cosmo = utils.get_cosmo()
     survey_params = cw.SurveyParams()
     cosmo_funcs = cw.ClassWAP(cosmo)  # no survey
 

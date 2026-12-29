@@ -270,7 +270,8 @@ class TestCopy:
         cf_copy = utils.copy(cosmo_funcs)
         assert cf_copy.survey[0].deriv is not cosmo_funcs.survey[0].deriv
         cf_copy.survey[0].deriv["beta"] = "sentinel"
-        assert "beta" not in cosmo_funcs.survey[0].deriv
+        # the session fixture may already hold its own betas
+        assert cosmo_funcs.survey[0].deriv.get("beta") != "sentinel"
 
     def test_repeated_tracer_stays_one_object(self, cosmo_funcs):
         """survey is e.g. [X, Y, X]; callers edit `set(cf.survey)` once per unique tracer,

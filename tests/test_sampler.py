@@ -9,8 +9,11 @@ import pytest
 
 pytest.importorskip("cobaya")
 
+import cosmo_wap as cw
+from cosmo_wap.forecast import FullForecast
 from cosmo_wap.forecast.sampler import Sampler
-from cosmo_wap.lib.lf_priors import LFBiasPrior
+from cosmo_wap.lib import utils
+from cosmo_wap.lib.lf_priors import GPBiasPrior, LFBiasPrior
 
 
 def fid_vals(s):
@@ -372,17 +375,17 @@ class TestMultiTracerLFPrior:
             pkln=[0],
             all_tracer=True,
             per_bin_params=["Xbe", "XQ", "Ybe", "YQ"],
-            lf_prior=bias_prior,
+            bias_prior=bias_prior,
             fisher_covmat=False,
             drag=False,
         )
 
     def test_prior_registered_over_per_bin_names(self, sampler_lf):
-        lf = sampler_lf.info["likelihood"]["lf_prior"]
+        lf = sampler_lf.info["likelihood"]["bias_prior"]
         assert sorted(lf["input_params"]) == sorted(sampler_lf.per_bin_names)
 
     def test_prior_zero_at_fiducial_and_penalises(self, sampler_lf):
-        lf = sampler_lf.info["likelihood"]["lf_prior"]
+        lf = sampler_lf.info["likelihood"]["bias_prior"]
         fid = {p: 1.0 for p in lf["input_params"]}
         assert abs(lf["external"](**fid)) < 1e-12
         pert = dict(fid, Xbe_0=1.5)
@@ -390,6 +393,14 @@ class TestMultiTracerLFPrior:
 
     def test_fiducial_likelihood_zero(self, sampler_lf):
         assert abs(sampler_lf.get_likelihood(**fid_vals(sampler_lf))) < 1e-10
+
+    def test_jacobian_per_tracer(self, sampler_lf, forecast_mt):
+        """A 'Y' amplitude scales the faint tracer, so it converts by the faint fiducial - not survey[0]'s."""
+        z = forecast_mt.z_mid
+        X, Y = sampler_lf._get_tracer("X"), sampler_lf._get_tracer("Y")
+        jac = sampler_lf._bias_jacobian(["XQ[0]", "YQ[0]", "Xbe[1]", "Ybe[1]"])
+        np.testing.assert_allclose(jac, [X.Q(z[0]), Y.Q(z[0]), X.be(z[1]), Y.be(z[1])])
+        assert not np.isclose(jac[0], jac[1])
 
 
 # ── numeric-mu kernels ───────────────────────────────────────────────────────
@@ -455,10 +466,10 @@ class TestBkKernels:
 
     def test_bkln_without_bk_signal_raises(self, forecast):
         with pytest.raises(ValueError, match="No bk signal"):
-            Sampler(forecast, ["fNL"], terms=None, kernels=["I"], **self.ARGS)  # 'I' has no second order kernel
+            Sampler(forecast, ["fNL"], terms=None, kernels=["I"], **self.ARGS)  # 'I' has to be named in bk_kernels
 
     def test_bk_kernels_follow_kernels(self, forecast):
-        """bk_kernels defaults to the kernels with a second order part."""
+        """bk_kernels defaults to the local kernels."""
         s = Sampler(forecast, ["fNL"], kernels=["N", "LP", "I"], **self.ARGS)
         assert s.bk_kernels == ["N", "LP"]
 
@@ -574,6 +585,67 @@ class TestPlanckPrior:
 # ── save / load ──────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("kind", ["lf", "gp", "both"])
+def test_selection_prior_reused_and_saved(forecast, tmp_path, monkeypatch, kind):
+    """One LF draw for proposal and likelihood, including when combined with a GP. No redraw on load."""
+    draws = []
+    from_survey = LFBiasPrior.from_survey
+
+    def draw(survey):
+        draws.append(from_survey(survey, n_samples=50, seed=len(draws)))
+        return draws[-1]
+
+    monkeypatch.setattr(LFBiasPrior, "from_survey", staticmethod(draw))
+    gp = GPBiasPrior({"Q": lambda z: 0.1 * (1 + z)}, length=0.2)
+    s = Sampler(
+        forecast,
+        ["fNL"],
+        kernels=[],
+        terms=["NPP", "GR2", "Loc"],
+        pkln=[0, 2],
+        per_bin_params=["n_evol", "Q"],
+        bias_prior={"lf": True, "gp": gp, "both": [True, gp]}[kind],
+    )
+    s.samples_df = None
+    path = tmp_path / "selection.pkl"
+    s.save(path)
+    loaded = Sampler.load(path, forecast)
+    before = s.info["likelihood"]["bias_prior"]
+    after = loaded.info["likelihood"]["bias_prior"]
+    assert after["input_params"] == before["input_params"]
+    step = {p: s.fiducial[p] for p in before["input_params"]}
+    step.update(Q_0=1.1, Q_1=0.95)
+    assert after["external"](**step) == before["external"](**step) < 0
+    proposal, names = loaded.get_fisher_covmat()
+    assert names == s.info["sampler"]["mcmc"]["covmat_params"]
+    np.testing.assert_allclose(proposal, s.info["sampler"]["mcmc"]["covmat"])
+    assert len(draws) == (0 if kind == "gp" else 1)
+
+    monkeypatch.setattr(forecast, "z_mid", forecast.z_mid + 0.01)
+    with pytest.raises(ValueError, match="redshift"):
+        Sampler.load(path, forecast)
+
+
+def test_legacy_bias_prior(forecast, tmp_path):
+    gp = GPBiasPrior({"Q": 0.3}, length=0.2)
+    args = dict(kernels=[], terms=["NPP", "GR2"], pkln=[0], per_bin_params=["Q"], fisher_covmat=False)
+    old = forecast.sampler(["fNL"], lf_prior=gp, **args)
+    new = forecast.sampler(["fNL"], bias_prior=gp, **args)
+    assert old.lf_prior is new.bias_prior is gp
+    assert "lf_prior" not in new.info["likelihood"]
+    assert "bias_prior" not in old.info["likelihood"]
+    with pytest.raises(TypeError, match="only one"):
+        forecast.sampler(["fNL"], lf_prior=gp, bias_prior=gp, **args)
+
+    old.samples_df = None
+    path = tmp_path / "old_prior.pkl"
+    old.save(path)
+    restored = Sampler.load(path, forecast)
+    step = dict(Q_0=1.1, Q_1=0.9)
+    expected = new.info["likelihood"]["bias_prior"]["external"](**step)
+    assert restored.info["likelihood"]["lf_prior"]["external"](**step) == expected < 0
+
+
 def test_load_old_save_keeps_no_kernels(forecast, tmp_path):
     """Saves from before kernels defaulted to ['N'] have kernels=None for none - load must not add the default."""
     import pickle
@@ -584,9 +656,81 @@ def test_load_old_save_keeps_no_kernels(forecast, tmp_path):
     s.save(path)
     with open(path, "rb") as f:
         saved = pickle.load(f)
+    saved.pop("bias_prior")
     with open(path, "wb") as f:
         pickle.dump({**saved, "kernels": None, "bk_kernels": None}, f)
 
     loaded = Sampler.load(path, forecast)
+    assert "bias_prior" not in loaded.info["likelihood"]
     assert loaded.kernels == [] and loaded.bk_kernels == []
     assert loaded.get_fisher_covmat()[0] is not None  # the proposal Fisher rebuilds the same analytic model
+
+
+def test_nonlin_reaches_rebuilt_cosmology(cosmo):
+    """nonlin=True with a sampled cosmology: the theory takes the halofit P(k) of the data, so the likelihood is 0 at
+    the fiducial"""
+    cf = cw.ClassWAP(cosmo, cw.SurveyParams.Euclid(cosmo), verbose=False)  # FullForecast(nonlin) sets it on cf
+    fc = FullForecast(cf, kmax_func=0.15, N_bins=1, nonlin=True)
+    s = Sampler(fc, ["n_s"], kernels=[], terms=["NPP"], pkln=[0, 2], fisher_covmat=False)
+    assert s.update_cosmo_funcs([s.fiducial["n_s"]]).nonlin
+    assert s.get_likelihood(**fid_vals(s)) == pytest.approx(0, abs=1e-2)
+
+
+class TestSampledCosmology:
+    @pytest.fixture(scope="class")
+    def make(self, cosmo):
+        """Sampler of param_list on one bin, on a fresh ClassWAP"""
+
+        def _make(param_list, **kwargs):
+            cf = cw.ClassWAP(cosmo, cw.SurveyParams.Euclid(cosmo), verbose=False)
+            fc = FullForecast(cf, kmax_func=0.1, N_bins=1)
+            return Sampler(fc, param_list, kernels=["N", "LP"], pkln=[0, 1, 2], fisher_covmat=False, **kwargs)
+
+        return _make
+
+    @pytest.mark.parametrize("param", ["sigma8", "w0", "wa", "gamma"])
+    def test_likelihood_peaks_at_fiducial(self, make, param):
+        s = make([param])
+        fid, step = s.fiducial[param], s.prior_dict[param]["proposal"]
+        peak = s.get_likelihood(**{param: fid})
+        assert peak == pytest.approx(0, abs=1e-2)
+        assert max(s.get_likelihood(**{param: fid + h}) for h in (-step, step)) < peak
+
+    def test_uncomputable_cosmology_is_rejected(self, make):
+        s = make(["w0", "wa"])
+        assert s.get_likelihood(w0=-0.5, wa=0.6) == -np.inf  # w0 + wa > 0
+        assert np.isfinite(s.get_likelihood(w0=-0.5, wa=0.45))  # only halofit fails here
+
+    def test_gamma_moves_the_betas(self, make):
+        """betas built on the fiducial f are not kept"""
+        s = make(["gamma"])
+        s.cosmo_funcs.get_beta_funcs(1.2)
+        cf = s.update_cosmo_funcs([0.7])
+        fresh = make(["gamma"]).cosmo_funcs
+        fresh.set_growth_index(0.7)
+        np.testing.assert_allclose(cf.get_beta_funcs(1.2)[:2], fresh.get_beta_funcs(1.2)[:2], rtol=1e-12)
+        assert not np.allclose(cf.get_beta_funcs(1.2)[0], s.cosmo_funcs.get_beta_funcs(1.2)[0], rtol=1e-3)
+
+    def test_global_bias_error(self, make):
+        with pytest.raises(ValueError, match="A_b_1"):
+            make(["b_1"])
+
+    @pytest.mark.parametrize("refit_HOD", [False, True])
+    def test_model_options_shared(self, make, refit_HOD):
+        s = make(["n_s"], refit_HOD=refit_HOD)
+        s.cosmo_funcs.growth2 = s.cosmo_funcs.full_betas = True
+        cf = s.update_cosmo_funcs([0.97])
+        assert cf.growth2 and cf.full_betas
+
+    def test_priors_survive_save(self, make, tmp_path):
+        s = make(["n_s", "A_b_1"], planck_prior=True, priors={"A_b_1": (1.0, 0.01)})
+        s.samples_df = None  # only set by a run
+        s.save(tmp_path / "s.pkl")
+        loaded = Sampler.load(tmp_path / "s.pkl", s.forecast)
+        assert loaded.info["params"] == s.info["params"]
+        assert "planck_prior" in loaded.info["likelihood"]
+
+
+def test_emulator_rejects_dark_energy():
+    with pytest.raises(NotImplementedError, match="LCDM"):
+        utils.get_cosmo(emulator=True, w0=-0.9)

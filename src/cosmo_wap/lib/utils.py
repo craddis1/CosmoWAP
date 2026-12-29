@@ -143,6 +143,9 @@ def get_cosmo(
 
     So we work normally with Omega_m and Omega_b but allow for Omega_cdm and Omega_b - easiest for MCMC samples."""
 
+    if emulator and (w0 is not None or wa is not None):
+        raise NotImplementedError("The emulator is LCDM only - use CLASS (emulator=False) for w0 and wa.")
+
     if Omega_cdm is not None:
         Omega_m = Omega_b + Omega_cdm  # so we always use Omega_b
 

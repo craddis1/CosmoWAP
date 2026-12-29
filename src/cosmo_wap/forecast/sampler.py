@@ -16,6 +16,7 @@ from contextlib import ExitStack, contextmanager
 
 import numpy as np
 from chainconsumer import Chain, ChainConfig
+from classy import CosmoComputationError
 from cobaya import run
 from scipy import stats
 from threadpoolctl import ThreadpoolController
@@ -24,9 +25,8 @@ import cosmo_wap as cw
 import cosmo_wap.bk as bk
 import cosmo_wap.pk as pk
 from cosmo_wap.bk.table import runtime as bk_table_runtime
-from cosmo_wap.lib import utils
-from cosmo_wap.lib.lf_priors import LFBiasPrior
-from cosmo_wap.lib.utils import CachedSpline
+from cosmo_wap.lib import lf_priors, utils
+from cosmo_wap.numeric_mu.utils import split_kernels
 
 logger = logging.getLogger(__name__)
 _tp_controller = None
@@ -100,7 +100,7 @@ class Sampler(BasePosterior):
         max_tries=200,
         name=None,
         planck_prior=False,
-        lf_prior=False,
+        bias_prior=False,
         bk_kernels=None,
         mu_grid=None,
         bk_mu_grid=None,
@@ -117,6 +117,9 @@ class Sampler(BasePosterior):
         bk_terms=None,
         **kwargs,
     ):
+        # Keep the Cobaya likelihood name on an old call so its chains can resume.
+        self._prior_name = "lf_prior" if "lf_prior" in kwargs else "bias_prior"
+        bias_prior = lf_priors.resolve_bias_prior(bias_prior, kwargs)
         param_list = as_list(param_list)
         super().__init__(forecast, param_list, name=name)
 
@@ -130,6 +133,8 @@ class Sampler(BasePosterior):
         self.kernels, self.bk_kernels, self.terms, self.bk_terms = resolve_signal(
             kernels, bk_kernels, terms, bk_terms, pkln, bkln
         )
+        if bkln and split_kernels(self.bk_kernels)[0]:
+            raise NotImplementedError("integrated kernels in bk_kernels are too slow for the sampler - only get_fish")
         validate_kernel_amplitudes(
             param_list, [self.kernels if pkln else None, self.bk_kernels if bkln else None], self.cosmo_funcs.term_list
         )
@@ -155,7 +160,7 @@ class Sampler(BasePosterior):
             raise ValueError(f"planck_prior must be False, True or 'bao', got {planck_prior!r}")
         self.planck_prior = planck_prior
         # forward-modelled luminosity-function prior on the per-bin b_e/Q (True or a LFBiasPrior)
-        self.lf_prior = lf_prior
+        self.bias_prior = bias_prior
         # full mutli-tracer analysis
         self.all_tracer = all_tracer
         # config needed to rebuild a matching Fisher for the proposal covmat
@@ -192,6 +197,12 @@ class Sampler(BasePosterior):
         # (b_e, Q) basis if any 'be' param is sampled, else (n_evol, Q) - see utils.selection_key. Kept here
         # as the forecast's flag is reset by any other get_fish call on it
         self.be_basis = self.forecast.set_selection_basis(self.per_bin_params + list(param_list))
+        # The proposal and likelihood need the same LF draws. Saves carry the resulting matrix directly.
+        self._bias_precision = bias_prior
+        if bias_prior is not False:
+            if not self.per_bin_params:
+                raise ValueError("bias_prior needs matching per_bin_params.")
+            self._bias_precision = forecast.build_bias_prior(self.per_bin_params, bias_prior)
         # global params before expansion - kept for save/load reconstruction
         self.global_param_list = list(param_list)
         # sampled names like 'b_1_0' ... 'b_1_{N-1}', appended to the sampled parameter list
@@ -275,6 +286,11 @@ class Sampler(BasePosterior):
             "Omega_m": self.get_prior(0.17, 0.42, 0.31, 5e-5),
             "Omega_cdm": self.get_prior(0.13, 0.38, 0.26, 5e-5),
             "Omega_b": self.get_prior(0.041, 0.057, 0.049, 1e-5),
+            "sigma8": self.get_prior(0.5, 1.2, 0.811, 1e-3),
+            "gamma": self.get_prior(0.0, 1.2, 0.55, 5e-3),
+            # CLASS has no early matter domination for w0 + wa >= 0 - rejected in get_likelihood
+            "w0": self.get_prior(-3, 1, -1, 1e-2),
+            "wa": self.get_prior(-3, 2, 0, 2e-2),
         }
 
         # fNL Parameters (Wide priors)
@@ -340,6 +356,10 @@ class Sampler(BasePosterior):
                 raise ValueError(f"priors override '{param}' is not a recognised parameter.")
             self.prior_dict[param] = self.get_gaussian_prior(*spec) if isinstance(spec, tuple) else spec
 
+        no_prior = [param for param in self.param_list if param not in self.prior_dict]
+        if no_prior:
+            raise ValueError(f"{no_prior} cannot be sampled - global biases are sampled as amplitudes, e.g. 'A_b_1'.")
+
         self.set_info(self.param_list, R_stop, max_tries)
 
     def _label_per_bin(self):
@@ -394,23 +414,22 @@ class Sampler(BasePosterior):
         h = dh * b(z_mid) (see core.five_point_stencil), so its per-bin block is in
         absolute bias units. The sampler instead scales the whole function, b(z) -> a b(z)
         (see _per_bin_bias), so its params are dimensionless amplitudes fiducially 1.
-        The two differ by exactly b(z_mid) per bin, which is what this returns.
+        The two differ by exactly b(z_mid) per bin, which is what this returns - b of the tracer the amplitude
+        scales ('YQ' the faint Q), as in set_bias_prior. The step h is off survey[0] whatever the tracer, but the
+        derivative is per absolute unit regardless. An untagged param in a split reads tracer X: the fisher moves
+        both tracers by one absolute shift, the sampler both by one factor, so it is only exact if they share b.
         """
-        survey = self.cosmo_funcs.survey[0]  # core.py takes h off survey[0] whatever the tracer
         jac = np.ones(len(param_list))
         for i, param in enumerate(param_list):
             if "[" not in param:  # a global param is already in the sampled units
                 continue
             name, k = param[:-1].split("[")
-            base = self._split_tracer(name)[0]
+            base, tracers = self._split_tracer(name)
+            survey = self._get_tracer(tracers[0])
             if base in self.forecast.additive_bias:
                 continue  # sampled as an offset in absolute units already
             fid = utils.linked_bias_fid(survey, base) if base in self.forecast.linked_bias else getattr(survey, base)
-            value = fid(self.forecast.z_mid[int(k)])
-            # a zero fiducial has no amplitude direction at all - leave it and let the
-            # unconstrained check below drop the bin rather than dividing by zero
-            if value != 0:
-                jac[i] = value
+            jac[i] = fid(self.forecast.z_mid[int(k)])
         return jac
 
     def _gaussian_prior_scales(self):
@@ -448,8 +467,8 @@ class Sampler(BasePosterior):
         }
         if self.planck_prior:
             self.info = self.set_planck_prior(self.info)
-        if self.lf_prior is not False:
-            self.info = self.set_lf_prior(self.info)
+        if self.bias_prior is not False:
+            self.info = self.set_bias_prior(self.info)
 
     def get_fisher_covmat(self):
         """Inverse-Fisher over globals + per-bin nuisance -> cobaya initial proposal covmat.
@@ -480,7 +499,7 @@ class Sampler(BasePosterior):
                 bk_mu_grid=self.bk_mu_grid,
                 sigma=self.sigma,
                 per_bin_params=self.per_bin_params or None,
-                lf_prior=self.lf_prior if self.per_bin_params else False,
+                bias_prior=self._bias_precision,
                 marginalize_per_bin=False,
                 verbose=False,
             )
@@ -491,6 +510,9 @@ class Sampler(BasePosterior):
             # would otherwise measure against its prior width. Keyed by fisher name to match,
             # and its sigma carried into the fisher's units for the per-bin block.
             jac = self._bias_jacobian(fish.param_list)
+            # a zero fiducial has no amplitude direction at all - leave it and let the
+            # unconstrained check below drop the bin rather than dividing by zero
+            jac[jac == 0] = 1
             gaussians = self._gaussian_prior_scales()
             fisher_priors = {}
             for i, p in enumerate(fish.param_list):
@@ -564,61 +586,46 @@ class Sampler(BasePosterior):
         info["likelihood"]["planck_prior"] = {"external": planck_prior, "input_params": prior_params}
         return info
 
-    def set_lf_prior(self, info):
+    def set_bias_prior(self, info):
         """Prior on the per-bin selection functions (n_evol or b_e, and Q) - forward-modelled from the luminosity
-        function (lf_prior=True) or pre-built (LFBiasPrior, ConstantBiasPrior, SelectionPrior).
+        function (bias_prior=True) or pre-built (LFBiasPrior, ConstantBiasPrior, SelectionPrior, GPBiasPrior), or a
+        list of them - the prior Fisher get_fish adds to its per-bin block (Forecast.build_bias_prior).
         We work with amplitudes as it allows us to have the same proposal and same scale - bar n_evol, an offset.
-        Adds the quadratic penalty: log L = -1/2 sum_k (a_k - a_fid)^T Cinv_k (a_k - a_fid), a_fid = 1 for an
-        amplitude and 0 for an offset, coupling n_evol_k (b_e_k) <-> Q_k per bin.
+        Adds the quadratic penalty: log L = -1/2 (a - a_fid)^T Cinv (a - a_fid) over every bin at once, a_fid = 1 for
+        an amplitude and 0 for an offset, coupling n_evol_k (b_e_k) <-> Q_k per bin - and across bins for
+        LFBiasPrior and GPBiasPrior.
         For a bright/faint split the components are the per-tracer 'Xbe'/'XQ'/'Ybe'/'YQ' (or 'Xn_evol'...) and the
         bright-faint correlation through the shared luminosity function is kept.
         """
 
-        z_mid = self.forecast.z_mid
-        if self.lf_prior is True:
-            survey = next((s for s in self.cosmo_funcs.survey_params if hasattr(s, "LF")), None)
-            if survey is None:
-                raise ValueError("No survey with a luminosity function found - cannot build lf_prior.")
-            bias_prior = LFBiasPrior.from_survey(survey)
-        else:  # pre-built prior (LFBiasPrior or ConstantBiasPrior)
-            bias_prior = self.lf_prior
-
-        targets = [p for p in self.per_bin_params if p in bias_prior.components]
-        if not targets:
-            raise ValueError(f"lf_prior needs per_bin_params overlapping {bias_prior.components}.")
-
-        cov = bias_prior.covariance(z_mid, targets)  # (N_bins, m, m) absolute (n_evol or b_e, Q)
+        N_B = len(self.per_bin_params)
+        # absolute (n_evol or b_e, Q) prior Fisher, (N_bins*N_B, N_bins*N_B) bin by bin - zero off its targets
+        prior = self._bias_precision
+        keep = np.flatnonzero(np.any(prior != 0, axis=1))  # the targets, in every bin
 
         # fiducial selection functions map the absolute covariance into amplitude space -
         # each target reads its own tracer's survey (X = tracer 0, Y = tracer 1). An offset is absolute already
-        tracer_survey = {["X", "Y"][s.t]: s for s in set(self.cosmo_funcs.survey)}
-        fid = {}
-        for target in targets:
-            base, tracers = self._split_tracer(target)
-            if self._additive(target):
-                fid[target] = np.ones(self.forecast.N_bins)
-            else:
-                fid[target] = getattr(tracer_survey[tracers[0]], base)(z_mid)
+        names = [f"{self.per_bin_params[j % N_B]}[{j // N_B}]" for j in keep]
+        jac = self._bias_jacobian(names)
+        inv_cov = prior[np.ix_(keep, keep)] * np.outer(jac, jac)
 
-        inv_cov = np.zeros((self.forecast.N_bins, len(targets), len(targets)))
-        for k in range(self.forecast.N_bins):
-            Dinv = np.diag([1.0 / fid[t][k] for t in targets])
-            inv_cov[k] = np.linalg.inv(Dinv @ cov[k] @ Dinv)
+        # sampled names bin by bin, e.g. ['n_evol_0', 'Q_0', 'n_evol_1', 'Q_1', ...]
+        bias_params = [self._sampled_name(name) for name in names]
+        fid = np.array([self.fiducial[n] for n in bias_params])  # amplitude 1.0, offset 0.0
 
-        # sampled names per bin, e.g. [['n_evol_0','Q_0'], ['n_evol_1','Q_1'], ...]
-        bin_names = [[f"{t}_{k}" for t in targets] for k in range(self.forecast.N_bins)]
-        lf_params = [n for names in bin_names for n in names]
+        def bias_prior(**kwargs):
+            # cobaya passes the parameters by name; index by name (input_params = bias_params)
+            d = np.array([kwargs[n] for n in bias_params]) - fid
+            return -0.5 * d @ inv_cov @ d
 
-        def lf_prior(**kwargs):
-            # cobaya passes the parameters by name; index by name (input_params = lf_params)
-            logp = 0.0
-            for k in range(self.forecast.N_bins):
-                d = np.array([kwargs[n] - self.fiducial[n] for n in bin_names[k]])  # amplitude 1.0, offset 0.0
-                logp += -0.5 * d @ inv_cov[k] @ d
-            return logp
-
-        info["likelihood"]["lf_prior"] = {"external": lf_prior, "input_params": lf_params}
+        info["likelihood"][self._prior_name] = {"external": bias_prior, "input_params": bias_params}
         return info
+
+    set_lf_prior = set_bias_prior  # old spelling
+
+    @property
+    def lf_prior(self):
+        return self.bias_prior
 
     def update_cosmo_funcs(self, param_vals):
         """Update the cosmology for each sample.
@@ -655,7 +662,11 @@ class Sampler(BasePosterior):
                 other_kwarg = {"emulator": self.cosmo_funcs.emu, "params": params}
 
             else:
-                cosmo = utils.get_cosmo(**call_kwargs, k_max=self.cosmo_funcs.K_MAX * self.cosmo_funcs.h)
+                cosmo = utils.get_cosmo(
+                    **call_kwargs,
+                    k_max=self.cosmo_funcs.K_MAX * self.cosmo_funcs.h,
+                    method_nl="halofit" if self.cosmo_funcs.nonlin else None,  # skip halofit when unused
+                )
                 other_kwarg = {}
 
             cosmo_funcs = cw.ClassWAP(
@@ -664,20 +675,19 @@ class Sampler(BasePosterior):
                 compute_bias=self.cosmo_funcs.compute_bias,
                 verbose=self.cosmo_funcs.verbose,
                 fast=True,
+                nonlin=self.cosmo_funcs.nonlin,
                 **other_kwarg,
             )
             if not self.refit_HOD:
                 cosmo_funcs.adopt_survey(self.cosmo_funcs)
             else:
-                cosmo_funcs.full_betas = self.cosmo_funcs.full_betas  # a model option - adopt_survey copies it too
+                cosmo_funcs.adopt_options(self.cosmo_funcs)  # adopt_survey does this too
         else:
             cosmo_funcs = utils.copy(self.cosmo_funcs)
 
         # override growth rate: f(z) = Omega_m(z)^gamma
         if gamma is not None:
-            zz = np.linspace(0, cosmo_funcs.z_max, 100)
-            cosmo_funcs.f = CachedSpline(zz, cosmo_funcs.Om_m(zz) ** gamma)
-            cosmo_funcs.compute_derivs_cosmo()
+            cosmo_funcs.set_growth_index(gamma)
 
         # The tracer-combination views depend only on the cosmology, so build them with it -
         # as attach_fiducial_survey does for the derivative cosmologies. Rebuilding them per
@@ -1017,7 +1027,10 @@ class Sampler(BasePosterior):
 
     def get_likelihood(self, **kwargs):
         with _blas_limit(self.blas_threads):  # threaded BLAS is a net loss here - see _blas_limit
-            return self._get_likelihood(**kwargs)
+            try:
+                return self._get_likelihood(**kwargs)
+            except CosmoComputationError:  # not a cosmology CLASS can compute - reject the point
+                return -np.inf
 
     def _get_likelihood(self, **kwargs):
         # cobaya passes the parameters by name; index explicitly rather than trust kwargs order
@@ -1114,10 +1127,6 @@ class Sampler(BasePosterior):
         factor = 1 if ratio < 2 else min(int(round(ratio)), 30)
         blocking[1][0] = factor
         logger.info("drag: slow/fast cost ratio %.1f -> fast oversampling x%d", ratio, factor)
-
-    def update_df(self, skip_samples=0.3):
-        """basically just change skipsamples - as we now work with samples_df more!"""
-        self.samples_df = self._samples_table(skip_samples)
 
     def add_chain(self, c=None, name=None, bins=12, param_list=None, **kwargs):
         """
@@ -1268,6 +1277,7 @@ class Sampler(BasePosterior):
             "param_list": self.param_list,
             "global_param_list": self.global_param_list,
             "per_bin_params": self.per_bin_params,
+            self._prior_name: self._bias_precision,  # the LF object can hold CLASS and local functions
             "terms": self.terms,
             "bk_terms": self.bk_terms,
             "kernels": self.kernels,
@@ -1284,11 +1294,15 @@ class Sampler(BasePosterior):
             "data": self.data,
             "inv_covs": self.inv_covs,  # with data, all load() needs to skip the precompute
             "prior_dict": self.prior_dict,
+            "planck_prior": self.planck_prior,
             "samples_df": self.samples_df,
             "name": self.name,
             "R_stop": self.info["sampler"]["mcmc"]["Rminus1_stop"],  # Save necessary info values
             "max_tries": self.info["sampler"]["mcmc"]["max_tries"],
         }
+
+        if self.bias_prior is not False:
+            attributes_to_save["bias_z_mid"] = self.forecast.z_mid
 
         with open(filepath, "wb") as f:
             pickle.dump(attributes_to_save, f)
@@ -1336,6 +1350,10 @@ class Sampler(BasePosterior):
         """
         with open(filepath, "rb") as f:
             saved_attrs = cls._load_pickle_compat(f)
+        prior_name = "lf_prior" if "lf_prior" in saved_attrs else "bias_prior"
+        centres = saved_attrs.pop("bias_z_mid", None)
+        if centres is not None and not np.array_equal(centres, forecast.z_mid):
+            raise ValueError("The saved bias_prior needs the same redshift bin centres.")
         missing = [name for name in (*_DATA_SETTINGS, "inv_covs") if name not in saved_attrs]
         if missing:
             raise ValueError(f"{filepath} has no {missing} - saved by an older CosmoWAP, rerun the chain")
@@ -1371,6 +1389,9 @@ class Sampler(BasePosterior):
             max_tries=saved_attrs["max_tries"],
             name=saved_attrs["name"],
             per_bin_params=saved_attrs.get("per_bin_params"),
+            **{prior_name: saved_attrs.pop(prior_name, False)},
+            planck_prior=saved_attrs.get("planck_prior", False),
+            priors={param: saved_attrs["prior_dict"][param] for param in saved_attrs["param_list"]},
             fisher_covmat=False,  # no proposal needed when just loading saved chains
             precomputed=(saved_attrs["data"], saved_attrs["inv_covs"]),
         )

@@ -37,7 +37,7 @@ FullForecast
 
    **Methods:**
 
-   .. method:: get_fish(param_list, kernels=None, cov_terms=None, pkln=None, bkln=None, m=0, all_tracer=False, verbose=True, sigma=None, bias_list=None, bk_bias_list=None, use_cache=True, bk_kernels=None, per_bin_params=None, marginalize_per_bin=True, precondition=True, pinv_rtol=1e-10, stencil=5, mu_grid=None, bk_mu_grid=None, lf_prior=False, terms=None, bk_terms=None, t=0, r=0, s=0, **kwargs)
+   .. method:: get_fish(param_list, kernels=None, cov_terms=None, pkln=None, bkln=None, m=0, all_tracer=False, verbose=True, sigma=None, bias_list=None, bk_bias_list=None, use_cache=True, bk_kernels=None, per_bin_params=None, marginalize_per_bin=True, precondition=True, pinv_rtol=1e-10, stencil=5, mu_grid=None, bk_mu_grid=None, bias_prior=False, terms=None, bk_terms=None, t=0, r=0, s=0, **kwargs)
 
       Compute Fisher matrix.
 
@@ -45,7 +45,7 @@ FullForecast
       :param list kernels: The signal - numeric-:math:`\mu` kernel names (``'N'``, ``'LP'``, ``'I'``, the PNG shapes ``'Loc'``/``'Eq'``/``'Orth'``, or the finer ``'L'``/``'TD'``/``'ISW'``/``'kappa_g'``), computed via the fast kernel path - one :math:`P(k,\mu)` per tracer combination, projected onto each multipole (default: ``['N']``). E.g. ``kernels=['N','LP','I']`` replaces the analytic NPP/GR/IntNPP/IntInt terms. Also sets the bispectrum's - see ``bk_kernels``. ``[]`` for none. See :doc:`signal`.
       :param list cov_terms: Field-kernel names for the covariance, e.g. ``['N', 'LP']`` (default: ``['N']`` plus shot noise). Set separately from ``kernels``; see :doc:`covariance`.
       :param list mu_grid: ``[n_mu, GL, los_n, deg]`` controlling the numeric-:math:`\mu` grid used by ``kernels`` (default: ``[48, True, 8, 8]``)
-      :param list bk_kernels: Numerical bispectrum kernels, e.g. ``['N', 'LP']`` (default: those of ``kernels`` with a second-order part - ``'I'`` has none yet). ``[]`` for none, e.g. to use the analytic bispectrum through ``bk_terms``.
+      :param list bk_kernels: Numerical bispectrum kernels, e.g. ``['N', 'LP']`` (default: the local ones of ``kernels``). Integrated ones, e.g. ``'I'``, only when named here - see :ref:`available-terms`. ``[]`` for none, e.g. to use the analytic bispectrum through ``bk_terms``.
       :param terms: Analytic contributions summed onto the kernels - mainly the wide-separation ones the kernels do not have, e.g. ``'WSGR'`` (see :ref:`available-terms`). One that duplicates an active kernel (``NPP`` with ``'N'``, ...) raises an error.
       :param bk_terms: Separate analytic terms for the bispectrum (default: same as ``terms``)
       :param float t: LOS of the analytic power spectrum terms, :math:`t \in [0, 1]`; ``r`` and ``s`` set the bispectrum's (see :doc:`bk`)
@@ -60,12 +60,12 @@ FullForecast
       :param list per_bin_params: Parameters that take an independent value in each redshift bin (e.g., ``['b_1']``), or ``'delta_b'``, the bin's super-sample mode. See :ref:`per-bin-marginalisation`.
       :param bool marginalize_per_bin: If ``True`` (default) per-bin params are marginalised out via a Schur complement and the returned Fisher covers only ``param_list``. If ``False`` the full block matrix is returned with expanded names like ``b_1[k]``.
       :param bool precondition: Use diagonal preconditioning when inverting Fisher blocks (default: ``True``). Improves numerical stability for multi-tracer per-bin setups where parameter scales span many orders of magnitude.
-      :param lf_prior: ``True`` or an ``LFBiasPrior`` to add the luminosity-function prior on per-bin ``be``/``Q``. See :doc:`luminosityfuncs`.
+      :param bias_prior: Prior on the per-bin selection functions (``n_evol`` or ``be``, and ``Q``): ``True`` for the luminosity-function prior, a pre-built ``LFBiasPrior``/``SelectionPrior``/``ConstantBiasPrior``, a ``GPBiasPrior``, or a list of these, whose prior Fishers add. See :doc:`luminosityfuncs`.
       :return: ``FisherMat`` object
 
-   .. method:: get_cumulative_fish(param_list, per_bin_params=None, kernels=None, cov_terms=None, pkln=None, bkln=None, all_tracer=False, verbose=True, sigma=None, bk_kernels=None, precondition=True, pinv_rtol=1e-10, use_cache=True, cumulative=True, lf_prior=False, terms=None, bk_terms=None, t=0, r=0, s=0)
+   .. method:: get_cumulative_fish(param_list, per_bin_params=None, kernels=None, cov_terms=None, pkln=None, bkln=None, all_tracer=False, verbose=True, sigma=None, bk_kernels=None, precondition=True, pinv_rtol=1e-10, use_cache=True, cumulative=True, bias_prior=False, terms=None, bk_terms=None, t=0, r=0, s=0)
 
-      Per-bin marginalised Fisher: returns a list of ``FisherMat``, one per redshift bin, with ``per_bin_params`` marginalised out in each bin. With ``cumulative=True`` (default) entry ``k`` uses bins ``0..k`` and the final entry matches ``get_fish(..., marginalize_per_bin=True)``; with ``cumulative=False`` entry ``k`` uses bin ``k`` alone. See :ref:`per-bin-marginalisation`.
+      Per-bin marginalised Fisher: returns a list of ``FisherMat``, one per redshift bin, with ``per_bin_params`` marginalised out in each bin. With ``cumulative=True`` (default) entry ``k`` uses bins ``0..k`` and the final entry matches ``get_fish(..., marginalize_per_bin=True)``; with ``cumulative=False`` entry ``k`` uses bin ``k`` alone. With a prior that couples bins (``LFBiasPrior``, ``GPBiasPrior``), each entry marginalises its bins' per-bin parameters jointly under the prior's marginal on those bins. See :ref:`per-bin-marginalisation`.
 
       :return: ``list[FisherMat]`` of length ``N_bins``
 
@@ -98,6 +98,7 @@ FullForecast
 
       :param list kernels: The signal, as in ``get_fish`` (default: ``['N']``), with ``bk_kernels`` following it and the analytic ``terms``/``bk_terms`` summed on top. See :ref:`available-terms`.
       :param float sigma: Fixed FoG dispersion, as in ``get_fish``. Used for mock data, theory, likelihood covariance and the Fisher proposal; preserved by save/load.
+      :param bias_prior: The same selection-function prior as in ``get_fish``. The sampler uses one prior matrix for the Fisher proposal and likelihood and saves it with the chain. The old ``lf_prior`` keyword remains available. See :doc:`luminosityfuncs`.
 
       :param list per_bin_params: Nuisance parameters (e.g. ``['b_1', 'Q', 'be']``) sampled independently per redshift bin and marginalised over. Each is expanded to one multiplicative amplitude per bin (``b_1_0``, ``b_1_1``, …, ref 1.0) applied to that bin's theory only. ``b_1`` gets a tight prior (0.8–1.2); selection functions like ``Q``/``be`` inherit the wide prior of their global ``A_Q``/``A_be`` amplitudes. For multi-tracer forecasts the tracer-prefixed names (``Xb_1``, ``YQ``, …) scale only that tracer's bias, while the bare names scale both tracers together - same convention as ``get_fish`` (see :ref:`per-bin params <per-bin-marginalisation>`).
       :param bool fisher_covmat: Seed cobaya's proposal with the joint inverse-Fisher covariance over global and per-bin nuisance parameters (default: ``True``). See :ref:`mcmc-sampling` for proposal behavior and fallback widths.
@@ -170,6 +171,8 @@ We can also refer to bias amplitude linked to one survey:
 e.g.
 - ``X_b_1``, ``Y_b_1``
 
+``get_fish`` also takes the biases themselves (``b_1``, ``b_2``, ``g_2``, ``be``, ``Q``, ``n_evol``), as a constant shift at every redshift. The fiducial is the value at the mean survey redshift - tracer X's in a multi-tracer forecast, unless the parameter names one (``Xb_1``, ``Yb_1``).
+
 **Per-tracer biases (for** ``per_bin_params`` **):**
 
 - ``Xb_1``, ``Yb_1``, ``Xb_2``, ``Yb_2``, ``Xbe``, ``Ybe``, ``XQ``, ``YQ``, ``Xg_2``, ``Yg_2``
@@ -184,7 +187,7 @@ Kernels and Terms
 ``get_fish``, ``get_cumulative_fish``, ``best_fit_bias`` and ``sampler`` take the signal as:
 
 - ``kernels`` - the signal of both spectra, default ``['N']``. ``[]`` for none.
-- ``bk_kernels`` - the bispectrum's, defaulting to those of ``kernels`` with a second-order part (so ``'I'`` is left out, with a log message). ``[]`` for none.
+- ``bk_kernels`` - the bispectrum's, defaulting to the local ones of ``kernels`` (so ``'I'`` is left out, with a log message). ``[]`` for none.
 - ``terms`` - analytic contributions summed onto the kernels, mainly the wide-separation ones the kernels do not have: ``WS`` with the Newtonian kernels, and ``WSGR`` (``WS + WAGR + RRGR``) once ``'LP'`` is in, which adds their mixing with the relativistic effects. ``bk_terms`` defaults to ``terms``.
 
 An analytic term that duplicates an active kernel - ``NPP`` with ``'N'``, ``GR1``/``GR2`` with ``'LP'``, an integrated term with an integrated kernel, ``Loc`` with ``'Loc'`` - raises an error rather than counting it twice. For an analytic-only signal pass ``kernels=[]`` (or ``bk_kernels=[]`` for the bispectrum alone).
@@ -205,8 +208,8 @@ The two modules do not export identical names. Use ``bk_terms`` to select the bi
     # Kaiser + local PNG in both spectra
     fisher = forecast.get_fish(["fNL", "A_b_1"], kernels=["N", "Loc"], pkln=[0, 2], bkln=[0])
 
-    # relativistic effects too - the bispectrum takes ['N', 'LP', 'Loc'], as 'I' has no
-    # second-order kernel yet - and the shift in fNL from neglecting the wide-separation terms
+    # relativistic effects too - the bispectrum takes ['N', 'LP', 'Loc'], as 'I' has to be
+    # named in bk_kernels - and the shift in fNL from neglecting the wide-separation terms
     fisher = forecast.get_fish(
         ["fNL"],
         kernels=["N", "LP", "I", "Loc"],
@@ -229,6 +232,15 @@ The two modules do not export identical names. Use ``bk_terms`` to select the bi
     )
 
 In a Fisher matrix the analytic terms only enter through the parameter derivatives, and the wide-separation terms do not depend on :math:`f_{\rm NL}`, so for :math:`\sigma(f_{\rm NL})` they barely matter - what they matter for is the systematic shift from leaving them out (``bias_list``, see :doc:`bfb`), and the model in an MCMC.
+
+The integrated kernels enter the bispectrum when named in ``bk_kernels``, e.g. for the shift in :math:`f_{\rm NL}` from neglecting them in both spectra:
+
+.. code-block:: python
+
+    kernels = ["N", "LP", "Loc", "I"]
+    fisher = forecast.get_fish(["fNL"], kernels=kernels, bk_kernels=kernels, bias_list="I", pkln=[0, 2], bkln=[0, 1, 2])
+
+They take minutes rather than seconds, so only the derivative with respect to their own amplitude (here ``'I'``) includes them: every other bispectrum derivative is of the local kernels, where the power spectrum's are of all of them. The ``Sampler`` and ``radial_window=True`` raise with them. The bispectrum's ``'I'`` is incomplete, and without a radial window too large on large scales - see :ref:`bk-kernels` before quoting a shift.
 
 The covariance does not follow ``kernels``: it takes its own ``cov_terms`` (default ``['N']`` plus shot noise) - see :doc:`covariance`. Kernel names can also be forecast parameters, as spectrum amplitudes - see :ref:`kernel-amplitudes`. What the kernels and the analytic terms each cover, and how closely they agree, is in :doc:`signal`.
 
@@ -275,11 +287,13 @@ Some nuisance parameters (typically galaxy bias) are not shared between redshift
 
      F_{AA}^{\mathrm{marg}} = F_{AA} - \sum_k F_{AB}^{k}\,(F_{BB}^{k})^{-1}\,(F_{AB}^{k})^{T}
 
-  and returns an ``(N_A × N_A)`` ``FisherMat`` on just the global parameters. Each small ``F_BB[k]`` inversion is stored as a byproduct for nuisance diagnostics (see :py:meth:`forecast.FisherMat.get_per_bin_error`).
+  and returns an ``(N_A × N_A)`` ``FisherMat`` on just the global parameters. Each bin's block of the inverse is stored as a byproduct for nuisance diagnostics (see :py:meth:`forecast.FisherMat.get_per_bin_error`).
 
 - **Full matrix** (``marginalize_per_bin=False``): builds the full ``(N_A + N_B × N_bins)`` block matrix, with expanded parameter names like ``b_1[0], b_1[1], ...``. Useful for inspecting cross-bin correlations.
 
 Both paths give mathematically identical global-parameter errors; Schur is faster and numerically more stable, so is preferred unless you specifically need to inspect the full matrix.
+
+**Priors that couple bins.** A prior on the per-bin parameters (``bias_prior``, the ``delta_b`` prior) is added to the per-bin block. ``SelectionPrior``, ``ConstantBiasPrior`` and the ``delta_b`` prior act bin by bin and keep it block diagonal; ``LFBiasPrior`` and ``GPBiasPrior`` (see :doc:`luminosityfuncs`) correlate the selection functions across redshift and fill in the blocks between bins. The Schur complement is then over the whole per-bin block at once, :math:`F_{AA} - F_{AB} F_{BB}^{-1} F_{AB}^T` with :math:`F_{AB} = (F_{AB}^0, F_{AB}^1, \ldots)`, which is the sum above when :math:`F_{BB}` is block diagonal.
 
 ``bias_list`` shifts are reported for the global parameters only. The marginalised ``.bias`` marginalises the per-bin nuisance params in the same way as the Fisher matrix, while ``.conditional_bias`` holds them fixed - see :doc:`bfb`.
 
@@ -396,8 +410,8 @@ kernel takes precedence over an analytic term with the same name, such as ``Loc`
 Otherwise the existing analytic meaning is retained. A kernel absent from one
 probe contributes zero to that probe, so a joint forecast with
 ``kernels=["N", "LP", "I"]`` (``bk_kernels`` then defaults to ``["N", "LP"]``) can
-still forecast ``I``. Passing ``I`` in ``bk_kernels`` raises an error because its
-second-order kernel is unavailable.
+still forecast ``I``. In a Fisher forecast ``I`` can also be named in ``bk_kernels``
+(see :ref:`available-terms`).
 
 ``terms`` and ``bk_terms`` add analytic contributions to the numerical signal
 (none by default). The templates share numerical signal
@@ -509,6 +523,13 @@ Some things to know about the sampler:
   to widths.
 - **Planck prior.** ``planck_prior=True`` adds a Gaussian Planck 2018 CMB-only prior on the
   sampled cosmology (see ``FisherMat.add_planck_prior``); ``planck_prior="bao"`` uses CMB + BAO.
+- **Priors.** Every parameter has a default prior, flat for the cosmology. ``priors`` overrides them:
+  ``priors={"A_b_1": (1.0, 0.01)}`` is a Gaussian (mean, width), and anything else is passed to
+  cobaya as it is.
+- **Dark energy.** The flat priors on ``w0`` (-3 to 1) and ``wa`` (-3 to 2) are cut to
+  :math:`w_0 + w_a < 0`, as CLASS rejects the rest - a cosmology CLASS cannot compute gets zero
+  likelihood. The emulator is :math:`\Lambda`\ CDM only, so these need CLASS.
+- **Global biases are sampled as amplitudes**, e.g. ``A_b_1`` rather than ``b_1``.
 - **Per-bin nuisance parameters.** ``per_bin_params=['b_1']`` marginalises over an independent
   ``b_1`` amplitude in each redshift bin (expanded to ``b_1_0``, ``b_1_1``, ...). The proposal
   covmat covers these jointly with the global parameters, so they start from their Fisher scales
@@ -533,7 +554,7 @@ Mock data from a different model
 By default the sampler's mock data vector is the fiducial signal of the model it fits, so the
 posterior is centred on the fiducial values. Passing ``data_cosmo_funcs`` builds the data from
 another ``ClassWAP`` instead, with the same binning, k-cuts, terms and kernels, while the theory,
-covariance and priors (including ``lf_prior``) stay on the forecast's ``cosmo_funcs``. The
+covariance and priors (including ``bias_prior``) stay on the forecast's ``cosmo_funcs``. The
 offset of the posterior from the fiducial is then the systematic shift from fitting the wrong
 model. For example, fitting with the Model 3 H-alpha luminosity function to data whose ``Q``
 and ``be`` come from Model 1:
@@ -554,7 +575,7 @@ and ``be`` come from Model 1:
         per_bin_params=["Q", "be"],
         kernels=["N", "Loc", "LP", "I"],  # Q and be enter through LP and the lensing in I
         pkln=[0, 2],
-        lf_prior=True,
+        bias_prior=True,
         data_cosmo_funcs=data_cosmo_funcs,
     )
 
@@ -591,7 +612,7 @@ FisherMat
    - **correlation**: Correlation matrix
    - **param_list**: Parameter names
    - **bias**: Best-fit bias values (if computed)
-   - **per_bin_cov**: Per-bin nuisance covariance stack, shape ``(N_bins, N_B, N_B)``. Set by the Schur path of :py:meth:`forecast.FullForecast.get_fish` when ``per_bin_params`` is provided; otherwise ``None``.
+   - **per_bin_cov**: Per-bin nuisance covariance stack, shape ``(N_bins, N_B, N_B)`` - each bin's block of the inverse per-bin block. Set by the Schur path of :py:meth:`forecast.FullForecast.get_fish` when ``per_bin_params`` is provided; otherwise ``None``.
    - **per_bin_param_list**: Base names of per-bin parameters (e.g. ``['b_1']``). Set on both Schur and full-matrix paths when ``per_bin_params`` is provided.
 
    **Methods:**
@@ -647,7 +668,7 @@ FisherMat
 
    .. method:: plot_errors(relative=False, figsize=(8, 6))
 
-      Plot parameter errors as bar chart.
+      Plot parameter errors as bar chart. ``relative=True`` divides by the fiducial values and leaves out parameters whose fiducial is zero.
 
    .. method:: plot_1D(param, ci=0.68, ax=None, shade=True, color='royalblue')
 

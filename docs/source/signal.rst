@@ -39,11 +39,11 @@ Each kernel is one contribution to the observed galaxy overdensity, defined in `
    * - ``'I'``
      - All integrated effects combined (L + TD + ISW)
      - line-of-sight integrals - see :doc:`integrated`
-     - not yet
+     - lensing only (see :ref:`bk-kernels`)
    * - ``'L'``, ``'TD'``, ``'ISW'``, ``'kappa_g'``
      - The integrated effects one at a time: lensing magnification :math:`2(Q-1)\kappa`, time delay, integrated Sachs-Wolfe, and the bare lensing convergence :math:`\kappa` (without the magnification-bias prefactor)
      - as ``'I'``
-     - not yet
+     - ``'L'`` and ``'kappa_g'`` only
 
 The standard kernels are evaluated at the source, the integrated ones along the line of sight from the observer. The PNG kernels are named as the analytic classes in ``pk/PNG.py``, and read the same ``fNL`` (or per-shape ``fNL_loc``/``fNL_eq``/``fNL_orth``) keyword. Listing more than one shape sums them into the single kernel, so the square retains their cross term. ``'Orth'`` is the orthogonal-LSS template - see the note in :doc:`bk`.
 

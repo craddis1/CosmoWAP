@@ -3,10 +3,12 @@
 import numpy as np
 import pytest
 
+from cosmo_wap.bk import combined
 from cosmo_wap.forecast import FullForecast
 from cosmo_wap.forecast.core import contract
 from cosmo_wap.forecast.sampler import Sampler
 from cosmo_wap.numeric_mu import bk as nbk
+from cosmo_wap.numeric_mu import int_bk
 from cosmo_wap.numeric_mu import pk as npk
 
 MU_GRID = [16, True, 4, 6, 200]
@@ -128,9 +130,77 @@ def test_missing_kernel_parameter_raises(small_fc, factory):
             Sampler(small_fc, ["I"], terms=None, bkln=[0], bk_kernels=["N"], fisher_covmat=False)
 
 
-def test_unimplemented_bk_kernel_still_raises(small_fc):
-    with pytest.raises(NotImplementedError, match="second order"):
-        small_fc.get_fish(["I"], terms=None, bkln=[0], bk_kernels=["N", "I"], verbose=False)
+@pytest.fixture
+def int_calls(monkeypatch):
+    """Integrated bispectrum evaluations, each as its field 1 kernels - the leading terms alone and on coarse grids, as
+    these tests are of what reaches it and where it goes"""
+    calls = []
+    original = int_bk.get_multipoles_int_fast
+
+    def counted(k1, *args, **kwargs):
+        calls.append(tuple(k1))
+        return original(k1, *args, **kwargs, n_psi=4, n_d=8, n_f=8, n_s=16)
+
+    monkeypatch.setattr(combined, "INT_K_FULL", 0)
+    monkeypatch.setattr(int_bk, "get_multipoles_int_fast", counted)
+    return calls
+
+
+@pytest.mark.parametrize("fc_name", ["small_fc", "small_mt"])
+def test_integrated_bk_amplitude(fc_name, int_calls, request):
+    """The amplitude of 'I' is the integrated bispectrum of each tracer placement, without the PNG kernels"""
+    fc = request.getfixturevalue(fc_name).get_bk_bin(0, all_tracer=fc_name == "small_mt")
+    ln, kernels = [0, 1, 2], ["N", "LP", "Loc", "I"]
+    got = fc.get_data_vector(None, ln, param="I", kernels=kernels, sigma=4.0)
+    views = [fc.cf_mat_bk[a][b][c] for a, b, c in fc.placements] if fc_name == "small_mt" else [fc.cosmo_funcs]
+    assert int_calls == [("N", "LP", "I")] * len(views)
+
+    kern, kw = ["N", "LP", "I"], dict(sigma=4.0, allow_partial=True, k_full=0)
+    k1, k2, k3, theta, zz = fc.eval_args[1:]
+    want = [
+        fc.bin_mean(
+            int_bk.get_multipoles_int_fast(kern, kern, kern, [(l, 0) for l in ln], cf, k1, k2, k3, theta, zz=zz, **kw)
+        )
+        for cf in views
+    ]
+    want = np.array([w[i] for i in range(len(ln)) for w in want])  # l outer, tracer inner
+    local = fc.get_data_vector(None, ln, kernels=kernels[:3], sigma=4.0)
+    np.testing.assert_allclose(got, want, rtol=1e-10, atol=1e-13 * np.abs(local).max())  # a difference of full signals
+    assert np.abs(got).max() > 1e-3 * np.abs(local).max()
+
+
+@pytest.mark.parametrize("param", ["fNL", "A_b_1", "LP", "Omega_m"])
+def test_other_bk_derivatives_leave_out_integrated(small_fc, int_calls, param):
+    fc = small_fc.get_bk_bin(0)
+    small_fc.stencil = 3
+    local = fc.get_data_vector(None, [0, 1, 2], param=param, kernels=["N", "LP", "Loc"])
+    got = fc.get_data_vector(None, [0, 1, 2], param=param, kernels=["N", "LP", "Loc", "I"])
+    np.testing.assert_array_equal(got, local)
+    assert not int_calls
+
+
+def test_integrated_bk_shift(small_fc, int_calls):
+    """bias_list='I' in both spectra: one integrated evaluation a bin, and the errors of the local bispectrum"""
+    kernels = ["N", "LP", "Loc", "I"]
+    args = dict(pkln=[0, 2], bkln=[0, 1, 2], kernels=kernels, mu_grid=MU_GRID, bias_list="I", stencil=3, verbose=False)
+    both = small_fc.get_fish(["fNL", "A_b_1"], bk_kernels=kernels, **args)
+    assert int_calls == [("N", "LP", "I")]
+    pk_only = small_fc.get_fish(["fNL", "A_b_1"], **args)  # bk_kernels follow kernels, without 'I'
+    assert len(int_calls) == 1
+    np.testing.assert_allclose(both.fisher_matrix, pk_only.fisher_matrix, rtol=1e-12)
+    assert both.bias[0]["fNL"] != pk_only.bias[0]["fNL"]
+
+
+def test_integrated_bk_unsupported(cosmo_funcs, small_fc, int_calls):
+    kernels = ["N", "I"]
+    with pytest.raises(NotImplementedError, match="sampler"):
+        Sampler(small_fc, ["A_b_1"], bkln=[0], bk_kernels=kernels, fisher_covmat=False)
+    windowed = FullForecast(cosmo_funcs, kmax_func=0.035, s_k=3, N_bins=1, radial_window=True)
+    with pytest.raises(NotImplementedError, match="radial_window"):
+        windowed.get_bk_bin(0).get_data_vector(None, [0], kernels=kernels)
+    with pytest.raises(NotImplementedError, match="r = s = 0"):
+        small_fc.get_bk_bin(0).get_data_vector(None, [0], kernels=kernels, r=1)
+    assert not int_calls
 
 
 @pytest.mark.parametrize("fc_name", ["small_fc", "small_mt"])

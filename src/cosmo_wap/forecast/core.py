@@ -39,10 +39,10 @@ from cosmo_wap.forecast.covariances import (
 )
 from cosmo_wap.lib import utils
 from cosmo_wap.lib.integrated import BaseInt
-from cosmo_wap.lib.utils import CachedSpline
 from cosmo_wap.numeric_mu import bk as numeric_mu_bk
+from cosmo_wap.numeric_mu.utils import split_kernels
 
-from .amplitudes import is_kernel_amplitude, kernel_template
+from .amplitudes import INT_KERNEL_NAMES, as_list, is_kernel_amplitude, kernel_template
 
 # from typing import override
 
@@ -218,6 +218,12 @@ class Forecast(ABC):
             # empty composite (e.g. terms=None): no analytic contribution - return the numeric-mu
             # kernel signal alone (zero when no kernels are given)
             return func(None, l, *args, **kwargs) if kwargs.get("kernels") else 0
+
+        # the integrated bispectrum is slow, so only its own amplitude sees it - every other derivative is of the local kernels
+        if func is bk.bk_func and kwargs.get("kernels") and param not in INT_KERNEL_NAMES:
+            kwargs["kernels"] = split_kernels(kwargs["kernels"])[1]
+            if not (kwargs["kernels"] or term or param in self.cosmo_funcs.term_list):  # integrated kernels alone
+                return np.zeros((len(l), *np.shape(args[1])), dtype=np.complex128)
 
         if is_kernel_amplitude(param, kwargs.get("kernels"), self.cosmo_funcs.term_list):
 
@@ -451,15 +457,12 @@ class Forecast(ABC):
 
         elif param == "gamma":  # for derived param
             # growth index: f(z) = Omega_m(z)^gamma. Fiducial inferred from fiducial f, Om_m at z_mid. - basically 0.55
-            zz = np.linspace(0, cosmo_funcs.z_max, 100)
-            Om_z = cosmo_funcs.Om_m(zz)
             gamma_fid = 0.55  # np.log(cosmo_funcs.f(self.z_mid)) / np.log(cosmo_funcs.Om_m(self.z_mid))
             h = dh
 
             def get_func_h(h, l):
                 cosmo_funcs_h = utils.copy(cosmo_funcs)
-                cosmo_funcs_h.f = CachedSpline(zz, Om_z ** (gamma_fid + h))
-                cosmo_funcs_h.compute_derivs_cosmo()
+                cosmo_funcs_h.set_growth_index(gamma_fid + h)
                 return func(term, l, cosmo_funcs_h, *args[1:], **kwargs)
 
         # and lastly for term contributions
@@ -584,9 +587,13 @@ class Forecast(ABC):
         kernels=None,
         mu_grid=None,
         bk_kernels=None,
+        bk_max=None,
         **kwargs,
     ):
-        """for a combined pk+bk analysis - because we limit to gaussian covariance we have block diagonal covriance matrix"""
+        """for a combined pk+bk analysis - because we limit to gaussian covariance we have block diagonal covriance matrix
+        bk_max: k_max of the bispectrum - default the same as the power spectrum's"""
+        if m:
+            raise NotImplementedError("m is not used - FullForecast(all_m=True) gives every m for the bispectrum")
 
         # get both classes
         pkclass = PkForecast(
@@ -601,7 +608,7 @@ class Forecast(ABC):
             self.z_bin,
             self.cosmo_funcs,
             self.forecast,
-            self.k_max,
+            self.k_max if bk_max is None else bk_max,
             all_tracer=self.all_tracer,
             cov_terms=self.cov_terms,
         )
@@ -722,26 +729,6 @@ class PkForecast(Forecast):
             weight = shell.w_delta[d] * (1 + x[d]) ** 2 if moves else S2
             cov_ll = cov_ll + weight * self.cov.get_cov(ln, sigma)
         return cov_ll / S2**2 * self.k_f**3 / self.N_k
-
-    def get_cov_mat1(self, ln, sigma=None, nonlin=False):
-        """
-        Older version that does the mu integral analytically -
-        Is faster but only has newtonian terms and for single tracers.
-        compute covariance matrix for different multipoles. Shape: (ln x ln x kk)
-        """
-
-        # create an instance of covariance class...
-        cov = pk.COV(*self.args, sigma=sigma, nonlin=nonlin)
-        const = self.k_f**3 / self.N_k
-
-        N = len(ln)  # NxNxlen(k) covariance matrix
-        cov_mat = np.zeros((N, N, len(self.args[1])))
-        for i in range(N):
-            for j in range(i, N):  # only compute upper triangle of covariance matrix
-                cov_mat[i, j] = (getattr(cov, f"N{ln[i]}{ln[j]}")()) * const
-                if i != j:  # Fill in the symmetric entry
-                    cov_mat[j, i] = cov_mat[i, j]
-        return cov_mat
 
     def get_data_vector(
         self,
@@ -919,7 +906,8 @@ class BkForecast(Forecast):
         """
         ln = self.multipoles(ln)
         self.cov = FullCovBk(self, self.cf_mat, self.cov_terms, sigma=sigma, n_mu=n_mu, n_phi=n_phi)
-        const = (2 * np.pi) ** 3 / self.V123  # Gaussian Covariance - underestimates 5-15% compared to Quijote
+        # Gaussian Covariance - no rescaling, see docs covariance.rst for the comparison with Quijote
+        const = (2 * np.pi) ** 3 / self.V123
         cov_ll = self.cov.get_cov(ln) * const
 
         return cov_ll
@@ -952,6 +940,8 @@ class BkForecast(Forecast):
             cf_list = [self.cf_mat_bk[a][b][c] for a, b, c in self.placements]
         else:
             cf_list = [self.cosmo_funcs]
+        if getattr(self.forecast, "radial_window", False) and split_kernels(as_list(kernels))[0]:
+            raise NotImplementedError("radial_window has no bispectrum yet - drop the integrated kernels in bk_kernels")
 
         def data(cf):  # all multipoles (or their derivative) at once so kernels reuse B(mu,phi) across l
             if param is None:

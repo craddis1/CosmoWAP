@@ -215,13 +215,18 @@ parameters from a Gaussian centred on the best fit,
 and recomputes :math:`b_e(z)` and :math:`Q(z)` for each draw via the existing
 ``get_be`` / ``get_Q``. The spread of the resulting curves gives the joint
 :math:`(b_e, Q)` covariance at each redshift (a full parameter covariance can be supplied
-instead of the diagonal errors).
+instead of the diagonal errors). Each draw moves the whole curve, so different redshifts are
+strongly correlated too - 0.8 to 0.99 between the five Euclid bins for Model 3 - and the forecast
+uses that full covariance across redshift.
 
-.. py:class:: lib.lf_priors.LFBiasPrior(LF, evaluate, components, z_grid, *, errors=None, cov=None, sigma_level=2, n_samples=1000, seed=None)
+.. py:class:: lib.lf_priors.LFBiasPrior(LF, evaluate, components, z_grid, *, errors=None, cov=None, sigma_level=2, n_samples=1000, seed=None, nugget=1e-6)
 
    Monte-Carlo push-forward of luminosity-function fit-parameter errors onto a prior on
    :math:`b_e(z)` and :math:`Q(z)`. Use :py:meth:`lib.lf_priors.LFBiasPrior.from_survey` to build it from a survey;
-   key methods are ``mean(z)``, ``std(z)`` and ``covariance(z)``.
+   key methods are ``mean(z)``, ``std(z)``, ``covariance(z)`` and ``joint_covariance(z)``, the covariance between
+   every (redshift, component) pair. That matrix is close to singular - there are about as many large eigenvalues
+   as fit parameters - so ``nugget``, a fraction of each entry's own variance, is added to its diagonal; for the
+   Euclid Model 3 prior :math:`\sigma(f_{\rm NL})` moves by less than 1e-3 between ``nugget=0.1`` and ``1e-6``.
 
    .. classmethod:: from_survey(survey, **kwargs)
 
@@ -259,7 +264,7 @@ is driven by its remaining parameters alone. The Model 3 case is shown below:
    :alt: Forward-modelled b_e(z) and Q(z) with 1σ and 2σ error bands.
 
 The same object feeds the forecast as a prior on the per-bin :math:`b_e`/:math:`Q`. In the
-Fisher matrix the inverse :math:`(b_e, Q)` covariance is added onto the per-bin block, and
+Fisher matrix the inverse of the joint covariance is added onto the per-bin block, coupling the bins, and
 in the MCMC sampler it is added as a Gaussian penalty on the per-bin :math:`b_e`/:math:`Q`
 amplitudes:
 
@@ -270,15 +275,22 @@ amplitudes:
     forecast = FullForecast(cw.ClassWAP(cosmo, sp), kmax_func=0.1, N_bins=4)
     # Fisher: inject the prior into the per-bin b_e/Q block
     fish = forecast.get_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
-                             per_bin_params=["be", "Q"], lf_prior=True)
+                             per_bin_params=["be", "Q"], bias_prior=True)
 
     # MCMC sampler: add it as a Gaussian prior likelihood (mirrors planck_prior)
     sampler = forecast.sampler(["fNL"], kernels=["N", "Loc", "LP"], pkln=[0, 2],
-                               per_bin_params=["be", "Q"], lf_prior=True)
+                               per_bin_params=["be", "Q"], bias_prior=True)
 
-Passing ``lf_prior=True`` builds the prior from the survey's luminosity function; a
-pre-built ``LFBiasPrior`` can be passed instead for custom errors or to reuse one MC
-across calls. A bright/faint split is handled (on both the Fisher and sampler paths) via
+Passing ``bias_prior=True`` builds the prior from the survey's luminosity function.
+The old keyword ``lf_prior`` still works in ``get_fish``, ``get_cumulative_fish`` and ``sampler``.
+Use one spelling per call. For an existing Cobaya chain, keep the original spelling so its
+likelihood name stays the same.
+The sampler uses the same Monte Carlo draws for the Fisher proposal and the likelihood.
+``Sampler.save()`` stores the resulting prior Fisher matrix in absolute bias units, including
+any GP contribution. Load with the same survey and bin centres to reuse it without drawing again.
+For separate forecast calls, pass a pre-built ``LFBiasPrior`` to share draws across calls.
+
+A bright/faint split is handled (on both the Fisher and sampler paths) via
 the per-tracer components ``["Xbe", "Ybe", "XQ", "YQ"]``, keeping the bright–faint
 correlation induced by the shared luminosity function:
 
@@ -287,7 +299,7 @@ correlation induced by the shared luminosity function:
     survey_bf = cw.SurveyParams.Euclid(cosmo).BF_split(5e-16)
     forecast_bf = FullForecast(cw.ClassWAP(cosmo, survey_bf), kmax_func=0.1, N_bins=4)
     sampler = forecast_bf.sampler(["fNL"], kernels=["N", "Loc", "LP"], pkln=[0, 2], all_tracer=True,
-                               per_bin_params=["Xbe", "XQ", "Ybe", "YQ"], lf_prior=True)
+                               per_bin_params=["Xbe", "XQ", "Ybe", "YQ"], bias_prior=True)
 
 To avoid rebuilding the Monte-Carlo push-forward on every call, build it once and pass the
 object in:
@@ -298,4 +310,80 @@ object in:
 
     bias_prior = LFBiasPrior.from_survey(sp, n_samples=1000, seed=0)
     fish = forecast.get_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
-                             per_bin_params=["be", "Q"], lf_prior=bias_prior)
+                             per_bin_params=["be", "Q"], bias_prior=bias_prior)
+
+Gaussian-Process Selection Priors
+---------------------------------
+
+``SelectionPrior`` and ``ConstantBiasPrior`` treat each redshift bin on its own, and the push-forward
+correlates bins only through the fitted form of the luminosity function. A ``GPBiasPrior`` instead treats
+each selection function as a Gaussian process about its fiducial, so the bins are correlated: a history that moves
+smoothly with redshift costs less than the same shifts made bin by bin, and one that wiggles costs
+more. Each component (``n_evol``, ``be`` or ``Q``) is an independent GP in :math:`x = \ln(1+z)`, with
+pointwise width :math:`s(z)` and correlation length :math:`\ell`, through a Matérn-5/2 kernel:
+
+.. math::
+
+   \mathrm{Cov}[X(z_i), X(z_j)] = s(z_i)s(z_j) \left(1 + r + \tfrac{r^2}{3}\right) e^{-r}, \qquad
+   r = \frac{\sqrt{5}\,|x_i - x_j|}{\ell}.
+
+:math:`\ell = 0` leaves the bins independent, the same as ``ConstantBiasPrior`` with the same widths.
+Using :math:`\ln(1+z)` measures the separation in e-folds of expansion.
+Very long correlation lengths can make even the Matérn-5/2 covariance numerically singular.
+
+.. py:class:: lib.lf_priors.GPBiasPrior(widths, length)
+
+   :param dict widths: Finite, positive pointwise :math:`1\sigma` per component in absolute units, e.g. ``{"be": 10, "Q": 1}``.
+      Each value can be a number or a function of the array of bin centres returning the width at each redshift.
+      An untagged name also serves either tracer of a split (``"Q"`` gives ``XQ`` and ``YQ``, each its own GP);
+      a tagged one (``"YQ"``) sets only that tracer.
+   :param float length: Finite, non-negative correlation length :math:`\ell` in :math:`\ln(1+z)`, shared by
+      every component. Pass ``0`` for independent bins.
+
+   ``correlation(z)`` gives the redshift correlation matrix. All four priors on this page implement
+   ``joint_covariance(z, names)``. For ``N`` bins and ``m`` names it returns an ``(N*m, N*m)`` matrix
+   ordered by bin, then by the order of ``names``. For example, ``["be", "Q"]`` gives
+   ``be[0], Q[0], be[1], Q[1], ...``. The per-redshift ``covariance()`` methods still return
+   ``(N, m, m)`` blocks.
+
+It goes into the forecast through ``bias_prior`` like the others. The keys must match the selection basis
+in ``per_bin_params`` - ``"be"`` with ``["be", "Q"]``, ``"n_evol"`` with ``["n_evol", "Q"]`` - and a width
+that matches no per-bin parameter raises an error rather than being dropped:
+
+.. code-block:: python
+
+    from cosmo_wap.lib.lf_priors import GPBiasPrior
+
+    gp = GPBiasPrior({"be": 10.0, "Q": 1.0}, length=0.2)
+
+    fish = forecast.get_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
+                             per_bin_params=["b_1", "be", "Q"], bias_prior=gp)
+    cum = forecast.get_cumulative_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
+                                       per_bin_params=["be", "Q"], bias_prior=gp)
+    sampler = forecast.sampler(["fNL"], kernels=["N", "Loc", "LP"], pkln=[0, 2],
+                               per_bin_params=["be", "Q"], bias_prior=gp)
+
+In the Fisher matrix the GP fills in the cross-bin part of the per-bin block, which is then marginalised
+jointly (see :ref:`per-bin-marginalisation`); each cumulative entry uses the GP's marginal on its own bins.
+In the sampler it is one Gaussian penalty over every bin's per-bin amplitudes.
+
+For a 5% error on :math:`Q`, use the fiducial curve to convert the fractional error to an
+absolute width at each bin centre. Here the error on ``n_evol`` stays constant.
+
+.. code-block:: python
+
+    Q = forecast.cosmo_funcs.survey[0].Q
+    gp = GPBiasPrior({"n_evol": 0.5, "Q": lambda z: 0.05 * np.abs(Q(z))}, length=0.2)
+    fish = forecast.get_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
+                             per_bin_params=["n_evol", "Q"], bias_prior=gp)
+
+A list of priors adds their Fisher matrices over all bins. Each cumulative entry then marginalises
+the combined prior over the omitted bins. This order matters when two priors constrain the same
+component and correlate bins differently. For example, you can use different correlation lengths
+for different components.
+
+.. code-block:: python
+
+    bias_prior = [GPBiasPrior({"be": 10}, length=0.2), GPBiasPrior({"Q": 1}, length=0.5)]
+    fish = forecast.get_fish("fNL", kernels=["N", "Loc", "LP"], pkln=[0, 2],
+                             per_bin_params=["be", "Q"], bias_prior=bias_prior)

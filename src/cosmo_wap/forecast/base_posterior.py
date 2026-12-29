@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from cosmo_wap.forecast import FullForecast
 
 
-# Planck 2018 parameter covariances in the basis we sample - from scripts/planck_prior_cov.py.
+# Planck 2018 parameter covariances in the basis we sample.
 # Omega_m = Omega_b + Omega_cdm (massless neutrinos, as in utils.get_cosmo).
 PLANCK_PARAMS = ["Omega_m", "Omega_b", "Omega_cdm", "h", "ln_A_s", "n_s", "sigma8"]
 
@@ -271,15 +271,13 @@ class BasePosterior(ABC):
 
         mid_z = (self.cosmo_funcs.z_min + self.cosmo_funcs.z_max) / 2
 
-        # Fiducial values for bias parameters
-        for param in self.forecast.biases:
-            if param in self.param_list:
-                fid_dict[param] = getattr(self.cosmo_funcs.survey, param)(mid_z)
-
+        # Fiducial values for bias parameters - of tracer X if the param is not tracer-specific
         # Linked biases - b_phi and b_phi_e are both normalised on their tracer's b_phi
         for param in self.param_list:
             base, tracers = self._split_tracer(param)
-            if base in self.forecast.linked_bias:
+            if base in self.forecast.biases:
+                fid_dict[param] = getattr(self._get_tracer(tracers[0]), base)(mid_z)
+            elif base in self.forecast.linked_bias:
                 fid_dict[param] = utils.linked_bias_fid(self._get_tracer(tracers[0]), base)(mid_z)
 
         # Fiducial values for standard cosmological parameters
@@ -316,7 +314,7 @@ class BasePosterior(ABC):
 
     def planck_cov(self, bao: bool = False) -> tuple[np.ndarray, list[str]]:
         """Returns Planck parameter covariance (CMB only, or Planck-BAO if bao) and the params it covers:
-        Uses: parameter covariance from base_plikHM_TTTEEE_lowl_lowE_lensing(_post_BAO) - see scripts/planck_prior_cov.py"""
+        Uses: parameter covariance from base_plikHM_TTTEEE_lowl_lowE_lensing(_post_BAO)"""
 
         full_cov = (PLANCK_COV_BAO if bao else PLANCK_COV).copy()
 
@@ -467,7 +465,7 @@ class BasePosterior(ABC):
             c.add_truth(Truth(location=fid2, color="#16A085", zorder=15))
 
         plot_config = PlotConfig(
-            usetex=True,
+            usetex=self.USE_LATEX,
             serif=serif,  # ChainConsumer defaults serif off, so set it explicitly to match a serif/LaTeX style
             label_font_size=fontsize,
             tick_font_size=tick_fontsize,

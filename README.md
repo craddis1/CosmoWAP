@@ -99,7 +99,7 @@ See [Getting started](https://cosmowap.readthedocs.io/en/latest/getting_started.
 **Physical Contributions**
 * **Wide-separation (WS) corrections:** Wide-angle and radial redshift contributions up to second order in the WS expansion.
 * **Local Relativistic (GR) effects:** Dynamical and projection effects that arise beyond the Kaiser term.
-* **Integrated effects:** Lensing, ISW, and time delay contributions for the power spectrum (bispectrum planned).
+* **Integrated effects:** Lensing, ISW, and time delay contributions for the power spectrum and bispectrum (second-order ISW and time delay planned).
 * **Primordial non-Gaussianity (PNG):** Contributions for local, equilateral, and orthogonal types — uses peak background split approach for biases.
 * **Non-linearities:** Finger-of-God damping and non-linear `HaloFit`/`HMcode` $P(k)$.
 
@@ -118,7 +118,7 @@ If you use CosmoWAP in your research, please cite the relevant papers (BibTeX on
 
 * Original code: [arXiv:2407.00168](https://arxiv.org/abs/2407.00168)
 * Integrated effects in the power spectrum and forecasting routines: [arXiv:2511.09466](https://arxiv.org/abs/2511.09466)
-* PNG, HODs and forecasting routines: arXiv:26xx.xxxx
+* PNG, HODs and forecasting routines: [arXiv:2611.26488](https://arxiv.org/abs/2611.26488)
 
 If you find CosmoWAP useful, a star on GitHub helps other people find it.
 

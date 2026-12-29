@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 
+import cosmo_wap as cw
+from cosmo_wap.forecast import FullForecast
 from cosmo_wap.forecast.fisher import FisherMat
 from cosmo_wap.lib.utils import solve_preconditioned
 
@@ -554,7 +556,6 @@ class TestSaveLoad:
         np.testing.assert_array_equal(loaded.fisher_matrix, fisher_pk.fisher_matrix)
         np.testing.assert_array_equal(loaded.errors, fisher_pk.errors)
         assert loaded.param_list == fisher_pk.param_list
-        assert loaded.term == fisher_pk.term
         assert loaded.name == fisher_pk.name
         assert loaded.fiducial == fisher_pk.fiducial
 
@@ -565,3 +566,54 @@ class TestSaveLoad:
         assert loaded.per_bin_param_list == fish.per_bin_param_list
         np.testing.assert_array_equal(loaded.per_bin_cov, fish.per_bin_cov)
         np.testing.assert_array_equal(loaded.get_per_bin_error("Q"), fish.get_per_bin_error("Q"))
+
+
+class TestGlobalBiases:
+    def test_fiducial_and_error(self, forecast):
+        """b_1 shifted at every z by the same amount - the fiducial is the survey's at the mean z"""
+        cf = forecast.cosmo_funcs
+        fish = forecast.get_fish(["b_1"], pkln=[0], verbose=False)
+        assert fish.fiducial["b_1"] == pytest.approx(cf.survey[0].b_1((cf.z_min + cf.z_max) / 2))
+        assert 0 < fish.errors[0] < 0.1
+
+    def test_tracer_specific(self, forecast_mt):
+        fish = forecast_mt.get_fish(["Xb_1", "Yb_1"], pkln=[0], all_tracer=True, verbose=False)
+        cf = forecast_mt.cosmo_funcs
+        mid = (cf.z_min + cf.z_max) / 2
+        np.testing.assert_allclose([fish.fiducial[p] for p in ("Xb_1", "Yb_1")], [s.b_1(mid) for s in cf.survey[:2]])
+
+
+def test_gamma_after_betas_are_built(cosmo):
+    """the gamma derivative rebuilds the betas with its f, whatever the fiducial tracer already holds"""
+    kw = dict(kernels=["N", "LP"], pkln=[0, 2], verbose=False)
+    errors = []
+    for build in (False, True):
+        cf = cw.ClassWAP(cosmo, cw.SurveyParams.Euclid(cosmo), verbose=False)
+        if build:
+            cf.get_beta_funcs(1.2)
+        errors.append(FullForecast(cf, kmax_func=0.1, N_bins=1).get_fish(["gamma"], **kw).errors)
+    np.testing.assert_allclose(errors[1], errors[0], rtol=1e-10)
+
+
+def test_bias_prior_needs_per_bin_params(forecast):
+    for fisher in (forecast.get_fish, forecast.get_cumulative_fish):
+        with pytest.raises(ValueError, match="per_bin_params"):
+            fisher(["A_b_1"], pkln=[0], bias_prior=True, verbose=False)
+
+
+def test_integrated_bk_kernels_alone(forecast):
+    """a param the integrated kernels do not carry has no bispectrum derivative, but the P(k) one stays"""
+    kw = dict(pkln=[0], verbose=False)
+    fish = forecast.get_fish(["A_b_1"], bkln=[0], bk_kernels=["I"], **kw)
+    np.testing.assert_allclose(fish.errors, forecast.get_fish(["A_b_1"], **kw).errors)
+
+
+def test_relative_errors_and_summary(forecast, capsys):
+    import matplotlib.pyplot as plt
+
+    fish = forecast.get_fish(["n_s", "fNL"], kernels=["N", "Loc"], pkln=[0], verbose=False)
+    fig, ax = fish.plot_errors(relative=True)
+    plt.close(fig)
+    assert [bar.get_height() for bar in ax.patches] == [fish.errors[0] / fish.fiducial["n_s"]]  # none for fNL = 0
+    fish.summary()
+    assert "kernels: ['N', 'Loc']" in capsys.readouterr().out

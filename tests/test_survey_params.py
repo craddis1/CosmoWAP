@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+import cosmo_wap as cw
 from cosmo_wap.survey_params import SurveyParams
 
 # ── Euclid survey basics ─────────────────────────────────────────────────────
@@ -133,3 +134,23 @@ class TestSPHEREx:
         zz, _, b_g = data
         A, beta, gamma = spherex.b_1_fits[0]
         np.testing.assert_allclose(spherex.b_1(zz), A * (1 + beta * zz) ** gamma)
+
+
+@pytest.mark.parametrize("name, split", [("Euclid", 6e-16), ("BGS", 19.5)])
+def test_split_leaves_the_total_survey(cosmo, name, split):
+    survey = getattr(SurveyParams, name)(cosmo)
+    tracers = survey.BF_split(split)
+    assert not hasattr(survey, "split")
+    assert not cw.ClassWAP(cosmo, survey, verbose=False).multi_tracer
+    assert cw.ClassWAP(cosmo, tracers, verbose=False).multi_tracer
+
+
+def test_lone_bright_sample_is_one_tracer(cosmo):
+    bright, _ = SurveyParams.Euclid(cosmo).BF_split(6e-16)
+    cf = cw.ClassWAP(cosmo, bright, verbose=False)
+    assert not cf.multi_tracer and cf.n_g(1.2) == pytest.approx(bright.n_g(1.2))
+
+
+def test_spherex_split_explains_itself(cosmo):
+    with pytest.raises(ValueError, match="subsamples"):
+        SurveyParams.SPHEREx(cosmo).BF_split(fraction=0.5)

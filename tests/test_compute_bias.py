@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import cosmo_wap as cw
+from cosmo_wap.HOD import HMF
 from cosmo_wap.lib import utils
 
 
@@ -249,3 +250,35 @@ class TestLocalPNGBias:
         """A is the shape amplitude (3 for equilateral, 3 - 5Q/9 ~ -1.74 for orthogonal-LSS) - it must factor out."""
         zz = np.linspace(pbb.z_samps[0], pbb.z_samps[-1], 4)
         np.testing.assert_allclose(pbb.eulbias.b_11(zz, A=3), 3 * pbb.eulbias.b_11(zz), rtol=1e-12)
+
+
+def test_ST_lagrangian_biases_are_multiplicity_derivatives(cosmo_funcs_bias):
+    """b_n = (-nu)^n / (delta_c^n f) d^n f/dnu^n of the Sheth-Tormen multiplicity function"""
+    hmf = HMF(cosmo_funcs_bias, "ST")
+    nu, f = hmf.nu_func(1.0)[:, 0], hmf.multiplicity(1.0)[:, 0]
+    d1 = np.gradient(f, nu)
+    d2 = np.gradient(d1, nu)
+    mid = (nu > 0.95) & (nu < 3)  # away from the ends of the finite differences
+    for num, bias in ((-nu * d1 / f / hmf.delta_c, hmf.lagbias.b1), (nu**2 * d2 / f / hmf.delta_c**2, hmf.lagbias.b2)):
+        np.testing.assert_allclose(bias(1.0)[mid, 0], num[mid], atol=5e-3)
+
+
+def test_hod_survey_does_not_switch_on_compute_bias(cosmo):
+    """A survey that needs its HOD computes its own biases, and leaves the next survey's alone"""
+    euclid = cw.SurveyParams.Euclid(cosmo)
+    cf = cw.ClassWAP(cosmo, cw.SurveyParams.BGS(cosmo, cut=20, flag="HOD"), verbose=False)
+    assert not cf.compute_bias
+    cf.update_survey(euclid, verbose=False)
+    direct = cw.ClassWAP(cosmo, euclid, verbose=False)
+    assert cf.survey[0].b_2(1.2) == pytest.approx(direct.survey[0].b_2(1.2), rel=1e-12)
+
+
+def test_numeric_lagrangian_biases_match_tinker(cosmo_funcs_bias):
+    """hmf="Tinker2010" differentiates the multiplicity function that "Tinker10" has in closed form"""
+    zz = np.array([1.0, 1.5])
+    numeric, exact = HMF(cosmo_funcs_bias, "Tinker2010"), HMF(cosmo_funcs_bias, "Tinker10")
+    nu = exact.nu_func(zz)
+    mid = (nu > 0.95) & (nu < 3)  # away from the ends of the finite differences
+    for bias in ("b1", "b2"):
+        num, ref = getattr(numeric.lagbias, bias)(zz), getattr(exact.lagbias, bias)(zz)
+        np.testing.assert_allclose(num[mid], ref[mid], atol=5e-3)

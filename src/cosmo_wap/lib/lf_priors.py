@@ -6,6 +6,7 @@ from typing import Callable
 import numpy as np
 from numpy.typing import ArrayLike
 from scipy.interpolate import CubicSpline
+from scipy.linalg import block_diag, cho_factor, cho_solve
 
 from cosmo_wap.lib import utils
 from cosmo_wap.lib.luminosity_funcs import fraction_cut
@@ -27,8 +28,9 @@ class LFBiasPrior:
     Monte-Carlo push-forward (cf. HorizonGRound; Wang, Beutler & Bacon 2020,
     arXiv:2007.01802): the luminosity-function fit parameters carry (here diagonal) errors,
     so we draw them from their error distribution, recompute the selection functions for
-    each draw and summarise the resulting joint distribution. The per-redshift covariance
-    is then used as a prior on n_evol (or b_e) and Q in the Fisher forecast and the MCMC sampler.
+    each draw and summarise the resulting joint distribution. Its covariance across redshifts
+    (joint_covariance) is then used as a prior on n_evol (or b_e) and Q in the Fisher forecast and the MCMC
+    sampler - a draw moves the whole curve, so the bins are strongly correlated.
 
     The forward model is described by a set of named ``components`` and an ``evaluate``
     callback that, given a luminosity function with sampled parameters, returns each
@@ -68,6 +70,8 @@ class LFBiasPrior:
         Number of Monte-Carlo draws.
     seed : int, optional
         Seed for the random generator (reproducibility).
+    nugget : float
+        Fraction of each entry's own variance added to the diagonal of joint_covariance (default 1e-6) - see there.
     """
 
     def __init__(
@@ -82,6 +86,7 @@ class LFBiasPrior:
         sigma_level: float = 2.0,
         n_samples: int = 1000,
         seed: int | None = None,
+        nugget: float = 1e-6,
     ) -> None:
         if not hasattr(LF, "fit_params"):
             raise ValueError("Luminosity function has no 'fit_params' - cannot forward-model fit errors.")
@@ -93,6 +98,7 @@ class LFBiasPrior:
         self.params = list(LF.fit_params)
         self.n_samples = n_samples
         self.sigma_level = sigma_level
+        self.nugget = nugget
 
         # fiducial parameter vector (mean of the draws) - for each free parameter
         self.mean_params = np.array([getattr(LF, p) for p in self.params], dtype=float)
@@ -170,6 +176,22 @@ class LFBiasPrior:
             cov[k] = np.cov(vals[:, :, k].T)
         return cov
 
+    def joint_covariance(self, zz: ArrayLike, names: list[str] | None = None) -> np.ndarray:
+        """Covariance over the draws between every (redshift, component) pair, bin by bin. Each diagonal
+        block is covariance(zz, names) at that redshift plus the nugget.
+
+        A draw moves the whole curve, so the bins are strongly correlated (Euclid Model 3, 5 bins: 0.8-0.99) and the
+        matrix is close to singular - about as many large eigenvalues as fit parameters, the rest down to ~1e-9 of the
+        largest (and exactly singular if n_samples < len(zz) m). The nugget, a fraction of each entry's own variance
+        added to the diagonal, keeps it invertible: at the Model 3 width sigma(fNL) moves < 1e-3 between 0.1 and 1e-6.
+        """
+        vals, names = self._interp(zz, names)  # (n_valid, m, len(zz))
+        n, m, nz = vals.shape
+        samples = vals.transpose(0, 2, 1).reshape(n, nz * m)  # redshift by redshift, as the per-bin block
+        cov = np.atleast_2d(np.cov(samples.T))  # np.cov gives a scalar for one component in one bin
+        cov += self.nugget * np.diag(np.diag(cov))
+        return cov
+
     @classmethod
     def from_survey(cls, survey: object, **kwargs) -> "LFBiasPrior":
         """Build the prior from a survey carrying a luminosity function.
@@ -236,7 +258,13 @@ class LFBiasPrior:
         return cls(LF, evaluate, components, z_grid, **kwargs)
 
 
-class ConstantBiasPrior:
+class _IndependentBins:
+    def joint_covariance(self, zz: ArrayLike, names: list[str] | None = None) -> np.ndarray:
+        """Bin by bin, with no covariance between redshifts."""
+        return block_diag(*self.covariance(zz, names))
+
+
+class ConstantBiasPrior(_IndependentBins):
     """Constant (z-independent) Gaussian prior on the per-bin b_e/Q.
 
     For surveys whose b_e/Q are not from a forward-modellable luminosity function (e.g. the
@@ -245,8 +273,8 @@ class ConstantBiasPrior:
     to the Euclid Halpha push-forward (:class:`LFBiasPrior`, mean over 0.9<z<1.8:
     sigma(b_e)~0.85, sigma(Q)~0.3).
 
-    Duck-types the ``components``/``covariance(zz, names)`` interface the forecast and sampler
-    use, so an instance can be passed straight through as ``lf_prior``. For a bright/faint
+    Duck-types the ``components``/``joint_covariance(zz, names)`` interface the forecast and sampler
+    use, so an instance can be passed straight through as ``bias_prior``. For a bright/faint
     split pass ``components=['Xbe','XQ','Ybe','YQ']``; the 'X'/'Y' tag maps to the same base error.
     """
 
@@ -260,7 +288,7 @@ class ConstantBiasPrior:
         return np.broadcast_to(np.diag(var), (np.atleast_1d(zz).size, len(names), len(names))).copy()
 
 
-class SelectionPrior:
+class SelectionPrior(_IndependentBins):
     """Gaussian prior on the per-bin (n_evol, Q) as a catalogue measures them, rather than as a fitted
     luminosity function constrains them: n_evol = d ln N/d ln(1+z) from the binned counts, Q from the counts
     about the flux cut (or source injection) - so the two errors are independent, and of any functional form.
@@ -271,7 +299,7 @@ class SelectionPrior:
     propagated, which correlates them and inflates sigma(Q_F) by ~1/(1 - r). n_evol takes sigma_n whether
     common ('n_evol') or per tracer ('Xn_evol'/'Yn_evol', fixed-cut split only).
 
-    Duck-types the ``components``/``covariance(zz, names)`` interface of LFBiasPrior - pass it as ``lf_prior``.
+    Duck-types the ``components``/``joint_covariance(zz, names)`` interface of LFBiasPrior - pass it as ``bias_prior``.
     The fiducial Q and n_g are read off the tracers of cosmo_funcs when it is built.
     """
 
@@ -323,3 +351,128 @@ class SelectionPrior:
                 if a in q_slot and b in q_slot:
                     cov[:, i, j] = Q_cov[:, q_slot[a], q_slot[b]]
         return cov
+
+
+class GPBiasPrior:
+    """Gaussian-process prior on the per-bin selection functions (n_evol or b_e, and Q) - each component an
+    independent zero-mean GP about its fiducial, in x = ln(1+z), with pointwise 1-sigma s and correlation length ell:
+
+        cov(z_i, z_j) = s^2 k(sqrt5 |x_i - x_j|/ell),   k(r) = (1 + r + r^2/3) exp(-r)   (Matern-5/2)
+
+    ell=0 leaves the bins independent - ConstantBiasPrior with the same widths. ell > 0 correlates them, so a
+    history that moves smoothly with redshift costs less than the same shifts made bin by bin, and one that
+    wiggles costs more: the prior is on how the selection evolves, not just on each bin.
+
+    ln(1+z) as b_e and Q are rates per e-fold of expansion, so one ell means the same at z=0.2 as at z=3.
+    Matern-5/2 rather than the squared exponential, whose covariance goes numerically singular once ell spans a
+    few bins (10 Euclid bins, ell=0.4: cond > 1e16) - the prior would then be whatever made it invertible.
+
+    widths: {component: s} in absolute units, e.g. {'be': 1.0, 'Q': 0.5}. An untagged name also serves either
+        tracer of a split ('Q' -> 'XQ', 'YQ'), each its own GP; a tagged one ('XQ') only that tracer.
+    length: ell in ln(1+z), shared by every component - pass a list of priors as bias_prior for different ones.
+        No default - independent bins (length=0, i.e. ConstantBiasPrior) should be asked for, not fallen into.
+
+    A width can also be a function of the redshift array returning s(z), in the same absolute units.
+    The covariance between bins i and j then scales with s(z_i) s(z_j).
+    """
+
+    def __init__(self, widths: dict[str, float | Callable[[np.ndarray], ArrayLike]], length: float) -> None:
+        if not np.isfinite(length) or length < 0:
+            raise ValueError(f"GPBiasPrior length must be finite and >= 0, got {length}.")
+        self.widths, self.length = dict(widths), length
+        components = []
+        for name, width in self.widths.items():
+            if not callable(width) and (not np.isfinite(width) or width <= 0):
+                raise ValueError(f"GPBiasPrior width for {name} must be finite and > 0, got {width}.")
+            components += [name] if name[:1] in ("X", "Y") else [name, "X" + name, "Y" + name]
+        self.components = list(dict.fromkeys(components))  # 'Q' and 'XQ' both given - keep one 'XQ'
+
+    def width(self, name: str) -> float | Callable[[np.ndarray], ArrayLike]:
+        """s for a component - its own entry, else its untagged one"""
+        return self.widths[name] if name in self.widths else self.widths[name[1:]]
+
+    def check_targets(self, per_bin_params: list[str]) -> None:
+        """Raise if a width matches no per_bin param - e.g. 'be' in the (n_evol, Q) basis, which would otherwise
+        be dropped without a word. Not for LFBiasPrior, which carries both n_evol and b_e, so one is always unused."""
+        unused = [name for name in self.widths if not {name, "X" + name, "Y" + name} & set(per_bin_params)]
+        if unused:
+            raise ValueError(f"GPBiasPrior widths {unused} match no per_bin_params {per_bin_params}.")
+
+    def correlation(self, zz: ArrayLike) -> np.ndarray:
+        """The (len(zz), len(zz)) Matern-5/2 correlation between redshifts - the identity for length=0."""
+        x = np.log1p(np.atleast_1d(zz))
+        if self.length == 0:
+            return np.eye(x.size)
+        r = np.sqrt(5) * np.abs(x[:, None] - x[None, :]) / self.length
+        return (1 + r + r**2 / 3) * np.exp(-r)
+
+    def joint_covariance(self, zz: ArrayLike, names: list[str] | None = None) -> np.ndarray:
+        """Bin by bin, with independent components and one width per (bin, component)."""
+        zz = np.atleast_1d(zz)
+        names = self.components if names is None else names
+        sigma = np.empty((len(zz), len(names)))
+        for i, name in enumerate(names):
+            width = self.width(name)
+            try:
+                sigma[:, i] = width(zz) if callable(width) else width
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"GPBiasPrior width for {name} must give one value per redshift.") from exc
+            if not np.all(np.isfinite(sigma[:, i]) & (sigma[:, i] > 0)):
+                raise ValueError(f"GPBiasPrior width for {name} must be finite and > 0 at every redshift.")
+        corr = np.kron(self.correlation(zz), np.eye(len(names)))
+        return corr * np.outer(sigma, sigma)
+
+
+def joint_covariance(prior: object, zz: ArrayLike, names: list[str]) -> np.ndarray:
+    """Joint matrix in bin order. Also accept older custom priors with only per-redshift covariance."""
+    joint = getattr(prior, "joint_covariance", None)
+    if joint is None:
+        return block_diag(*prior.covariance(zz, names))
+    return joint(zz, names)
+
+
+def resolve_bias_prior(bias_prior, kwargs):
+    """Take the old lf_prior keyword out of the signal kwargs before forwarding them."""
+    if "lf_prior" not in kwargs:
+        return bias_prior
+    if bias_prior is not False:
+        raise TypeError("Specify only one of bias_prior and lf_prior.")
+    return kwargs.pop("lf_prior")
+
+
+def bias_precision(bias_prior, per_bin_params, z_mid, survey_params, **prior_kwargs):
+    """Sum the prior Fishers in absolute bias units, ordered by bin then by per_bin_params."""
+    n = len(z_mid)
+    slots = np.arange(n * len(per_bin_params)).reshape(n, -1)
+    precision = np.zeros((slots.size, slots.size))
+    if isinstance(bias_prior, np.ndarray):  # sampler's already resolved prior in absolute bias units
+        if bias_prior.shape != precision.shape:
+            raise ValueError(f"Expected bias_prior shape {precision.shape}, got {bias_prior.shape}.")
+        return bias_prior.copy()
+
+    priors = bias_prior if isinstance(bias_prior, (list, tuple)) else [bias_prior]
+    for prior in priors:
+        if prior is True:  # else a pre-built prior (LFBiasPrior, ConstantBiasPrior, GPBiasPrior...)
+            survey = next((s for s in survey_params if hasattr(s, "LF")), None)
+            if survey is None:
+                raise ValueError("No survey with a luminosity function found - cannot build bias_prior.")
+            prior = LFBiasPrior.from_survey(survey, **prior_kwargs)
+
+        # so we want to apply prior on per bin params - Q, be etc
+        targets = [p for p in per_bin_params if p in prior.components]
+        if not targets:
+            raise ValueError(f"bias_prior needs per_bin_params overlapping {prior.components}; got {per_bin_params}.")
+        if hasattr(prior, "check_targets"):  # a GP width matching nothing - see GPBiasPrior.check_targets
+            prior.check_targets(per_bin_params)
+
+        idx = slots[:, [per_bin_params.index(t) for t in targets]].ravel()
+        cov = joint_covariance(prior, z_mid, targets)
+        try:
+            factor = cho_factor(cov)
+        except np.linalg.LinAlgError as exc:
+            raise ValueError(
+                f"{type(prior).__name__} covariance for {targets} is not positive definite "
+                f"over {n} bins. Check the prior widths and correlations."
+            ) from exc
+        precision[np.ix_(idx, idx)] += cho_solve(factor, np.eye(len(idx)))
+    return precision

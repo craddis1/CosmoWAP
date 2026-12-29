@@ -27,9 +27,9 @@ For example, ``forecast.get_fish(['fNL'], kernels=['N', 'Loc'], pkln=[0, 2], cov
 Bispectrum Covariance
 ---------------------
 
-For full details see Section 4.1.1 of Addis (2026), *Constraints and biases: joint power spectrum and bispectrum forecasts on ultra-large scales*.
+For full details see Section 4.1 of Addis, Clarkson & Karagiannis (2026), *Constraints and biases: impact of light-cone effects on power spectrum and bispectrum forecasts*, `arXiv:2611.26488 <https://arxiv.org/abs/2611.26488>`_.
 
-The Gaussian covariance of the bispectrum spherical harmonic multipoles is, for a single tracer (see Addis (2026) for the multi-tracer expression):
+The Gaussian covariance of the bispectrum spherical harmonic multipoles is, for a single tracer (see Addis et al. (2026) for the multi-tracer expression):
 
 .. math::
 
@@ -70,6 +70,10 @@ FullCovPk
       :param list ln: Multipole orders (e.g. ``[0, 2, 4]``)
       :return: Array of shape ``(N_data, N_data, N_k)``
 
+   .. method:: plot_cov(ln, kn=0, real=True, log=True, vmin=None, vmax=None, cmap='RdBu', lnrwidth=None, figsize=(10, 7), rotation=0, **kwargs)
+
+      Colour grid of the covariance of the ``kn``-th k-bin, a row per multipole and tracer combination. ``real=False`` plots the imaginary part; ``lnrwidth`` keeps the sign, linear within that distance of zero. Returns the colourbar.
+
    For **single-tracer**, the data vector is :math:`\{P_{\ell_1}(k), P_{\ell_2}(k), \ldots\}` and the covariance has shape ``(len(ln), len(ln), N_k)``.
 
    For **multi-tracer** (bright/faint split), even multipoles have three tracer spectra (:math:`P^{BB}_\ell, P^{BF}_\ell, P^{FF}_\ell`) while odd multipoles have only the cross-spectrum (:math:`P^{BF}_\ell`). The covariance matrix accounts for all cross-correlations between tracer combinations and multipoles.
@@ -97,6 +101,10 @@ FullCovBk
 
       :param list ln: Multipole orders (e.g. ``[0]``)
       :return: Array of shape ``(N_data, N_data, N_tri)``
+
+   .. method:: plot_cov(ln, kn=0, real=True, log=True, vmin=None, vmax=None, cmap='RdBu', lnrwidth=None, figsize=(10, 7), rotation=0, **kwargs)
+
+      Colour grid of the covariance of the ``kn``-th triangle, a row per multipole and tracer combination. ``real=False`` plots the imaginary part; ``lnrwidth`` keeps the sign, linear within that distance of zero. Returns the colourbar.
 
    For **multi-tracer** bispectrum, the tracer combinations are :math:`B^{BBB}, B^{BBF}, B^{BFF}, B^{FFF}`, giving a ``(4*len(ln), 4*len(ln), N_tri)`` covariance matrix.
 
@@ -131,7 +139,7 @@ Nonlinear corrections to the covariance can be included in two ways:
 Non-Gaussian Covariance
 -----------------------
 
-For full details see the non-Gaussian contributions section of Addis (2026), *Constraints and biases: joint power spectrum and bispectrum forecasts on ultra-large scales*.
+For full details see Section 4.2 of Addis et al. (2026), `arXiv:2611.26488 <https://arxiv.org/abs/2611.26488>`_.
 
 The Gaussian bispectrum covariance typically overestimates the information content, particularly for squeezed configurations. Beyond the Gaussian (:math:`PPP`) term, the leading contributions to the bispectrum covariance are the :math:`BB` and :math:`PT` terms of the 6-point function, and in a joint analysis the power spectrum and bispectrum are correlated through the :math:`PB` term of the 5-point function. Unlike :math:`PPP`, which pairs every side of one triangle with a side of the other, these link the two estimators through a single **shared mode**, so they couple different triangle bins (and :math:`k`-bins) whenever they share a :math:`k`-shell. They are all evaluated in the plane-parallel constant-redshift limit.
 
@@ -209,14 +217,27 @@ Internally ``BkForecast.get_inv_cov`` returns a ``WoodburyInvCov`` when ``cov_ng
 Comparison with Simulations
 ---------------------------
 
-Gaussian covariance compared to the measured covariance from 100 fiducial `Quijote <https://quijote-simulations.readthedocs.io/en/latest/index.html>`_ simulations.
+Bispectrum monopole covariance compared to that measured from the dark matter particles of 100 fiducial `Quijote <https://quijote-simulations.readthedocs.io/en/latest/index.html>`_ simulations at :math:`z=0`, in real and redshift space. The bins are :math:`3 k_f` wide (``s_k=3``).
 
-The bispectrum covariance is the Gaussian one, normalised by :math:`(2\pi)^3/V_{123}` with no rescaling to the simulations - it underestimates the Quijote covariance by 5-15%, the non-Gaussian terms above making up the difference.
+There is no rescaling to the simulations - the Gaussian covariance is normalised by :math:`(2\pi)^3/V_{123}`. For :math:`k_1 < 0.1\,h/{\rm Mpc}` the measured variance is on average 23% (real space) and 28% (redshift space) above the Gaussian one, and with the non-Gaussian terms above (``cov_ng``) the two agree to within 10%. They agree to 15% for :math:`0.1 < k_1 < 0.14\,h/{\rm Mpc}`, and on smaller scales the tree-level covariance falls increasingly below the simulations. In redshift space the theory has FoG damping with ``sigma=4.7`` :math:`{\rm Mpc}/h`, fitted to the measured :math:`P_2/P_0` and not to the covariance.
 
 .. image:: images/Covariance_comp.png
    :alt: Comparison of theory to measured covariance
-   :width: 400px
+   :width: 700px
    :align: center
+
+Top: the diagonal of the covariance, :math:`C^B_{00}`, for all triangles ordered by :math:`k_1`. Bottom: simulations over theory, for each triangle (small points) and averaged over each :math:`k_1` block (large points). Dark dashed lines are where :math:`k_1` steps, and faint ones where :math:`k_2` steps, just after the isosceles :math:`k_2 = k_3` triangles.
+
+The bispectrum quadrupole agrees similarly. The Gaussian power spectrum covariance agrees up to :math:`k \approx 0.1\,h/{\rm Mpc}` - beyond that there is no non-Gaussian term for the power spectrum, so it misses the extra variance and the correlations between :math:`k`-bins.
+
+The power spectrum-bispectrum cross-covariance (``PBCov``, included with ``cov_ng`` in a joint analysis) is compared in the same way below, for the monopoles in redshift space:
+
+.. image:: images/Covariance_PxB.png
+   :alt: Power spectrum-bispectrum correlation from simulations and theory
+   :width: 700px
+   :align: center
+
+Left and middle: the correlation coefficient of each :math:`k`-bin with each triangle, both normalised by the theory variances. It is only nonzero in the theory where the :math:`k`-bin is a side of the triangle, and is largest for squeezed triangles. Right: those pairs against each other. Summed over them, the simulations are :math:`0.91 \pm 0.09` of the theory for :math:`k_1 < 0.1\,h/{\rm Mpc}` and :math:`1.17 \pm 0.08` for :math:`0.1 < k_1 < 0.16\,h/{\rm Mpc}`. With 100 simulations each pixel has a scatter of up to :math:`\sim 0.1`.
 
 Analytical Expressions
 ----------------------

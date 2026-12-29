@@ -294,7 +294,6 @@ class ClassWAP(UnpackClassWAP):
             # for BGS HOD we always use compute_bias
             hod = "Smith_BGS"
             compute_bias = True
-            self.compute_bias = True
 
         if compute_bias:  # compute biases from HMF and HOD
             if verbose:
@@ -411,7 +410,7 @@ class ClassWAP(UnpackClassWAP):
             survey_params = [survey_params]
 
         # is multi-tracer if more then 1 unique survey_params instance (or BGS hod stuff)
-        if len(set(survey_params)) > 1 or hasattr(survey_params[0], "split"):
+        if len(set(survey_params)) > 1 or (survey_params[0].need_hod and hasattr(survey_params[0], "split")):
             self.multi_tracer = True
 
         # set redshift range and fsky - initial vlaues - we update as we loop over tracers
@@ -441,6 +440,19 @@ class ClassWAP(UnpackClassWAP):
 
         return self
 
+    def adopt_options(self, other: ClassWAP) -> None:
+        """Share the model options set on another ClassWAP, so a shifted cosmology is the same model"""
+        self.full_betas = other.full_betas
+        self.growth2 = other.growth2
+
+    def set_growth_index(self, gamma: float) -> None:
+        """Override the growth rate with f(z) = Omega_m(z)^gamma, leaving D(z) as it is"""
+        zz = np.linspace(0, self.z_max, 100)
+        self.f = CachedSpline(zz, self.Om_m(zz) ** gamma)
+        self.compute_derivs_cosmo()
+        for tracer in set(self.survey):  # the betas depend on f
+            tracer.reset_cache()
+
     def adopt_survey(self, other: ClassWAP) -> ClassWAP:
         """
         Attach another ClassWAP's survey to this cosmology without recomputing the biases.
@@ -450,7 +462,7 @@ class ClassWAP(UnpackClassWAP):
         """
         self.multi_tracer = other.multi_tracer
         self.N_tracers = other.N_tracers
-        self.full_betas = other.full_betas  # a model option, so the shifted cosmology must share it
+        self.adopt_options(other)
         self.z_min, self.z_max = other.z_min, other.z_max
         self.f_sky = other.f_sky
 

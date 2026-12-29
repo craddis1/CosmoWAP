@@ -293,10 +293,9 @@ def test_fast_relabel(cosmo_funcs, c):
     same physical ones either way"""
     kern, lm = ["N", "L"], [(0, 0)]
     k1, k2, k3 = SMALL
-    A = ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, k1, k2, k3, zz=ZZ, los_leg=2, perms=(c,))
-    B = ib.get_multipoles_int_fast(
-        kern, kern, kern, lm, cosmo_funcs, k3, k1, k2, zz=ZZ, los_leg=0, perms=((c + 1) % 3,)
-    )
+    kw = dict(zz=ZZ, orders=(1,))
+    A = ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, k1, k2, k3, los_leg=2, perms=(c,), **kw)
+    B = ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, k3, k1, k2, los_leg=0, perms=((c + 1) % 3,), **kw)
     np.testing.assert_allclose(A, B, rtol=1e-10)
 
 
@@ -345,6 +344,23 @@ def test_fast_chunks_match_whole(forecast_mt, orders, split):
         np.testing.assert_allclose(chunks, whole, rtol=1e-12, atol=1e-12 * np.max(np.abs(whole)))
 
 
+def test_fast_k_full(cosmo_funcs):
+    """Every term where the longest side is below k_full and the leading ones past it - which leave out < 1% of the
+    local monopole there"""
+    kern, lm = ["N", "LP", "I"], [(0, 0), (1, 0), (2, 0)]
+    sides = np.array([[0.01, 0.03], [0.009, 0.025], [0.004, 0.012]])
+    kw = dict(zz=ZZ, allow_partial=True, n_psi=16, n_d=16, n_f=32, n_s=16)
+    every, lead, mixed = (
+        ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, *sides, k_full=k_full, **kw)
+        for k_full in (None, 0, 0.02)
+    )
+    np.testing.assert_allclose(mixed[:, 0], every[:, 0], rtol=1e-12)
+    np.testing.assert_allclose(mixed[:, 1], lead[:, 1], rtol=1e-12)
+    local = nbk.get_multipoles(kern[:2], kern[:2], kern[:2], lm, cosmo_funcs, *sides, zz=ZZ)
+    left_out = np.abs(every - lead) / np.abs(local[0])
+    assert np.all(left_out[:, 1] < 1e-2) and np.max(left_out[:, 0]) > 1e-3
+
+
 def test_fast_chunks_keep_default_quadrature(cosmo_funcs, monkeypatch):
     """The largest triangle sets n_psi once, including for smaller triangles in their own chunks."""
     grids = ib._grids
@@ -357,7 +373,7 @@ def test_fast_chunks_keep_default_quadrature(cosmo_funcs, monkeypatch):
     monkeypatch.setattr(ib, "_grids", record)
     kern, lm = ["N", "L"], [(0, 0), (2, 0)]
     sides = (np.array([0.001, 0.025]), np.array([0.0012, 0.028]), np.array([0.0014, 0.03]))
-    kw = dict(zz=ZZ, n_d=8, n_f=8)
+    kw = dict(zz=ZZ, orders=(1,), n_d=8, n_f=8)
     whole = ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, *sides, max_size=2**30, **kw)
     chunks = ib.get_multipoles_int_fast(kern, kern, kern, lm, cosmo_funcs, *sides, max_size=1024, **kw)
 
@@ -388,6 +404,7 @@ def test_fast_chunks_before_grid_allocation(cosmo_funcs, monkeypatch):
         k2,
         theta=1.5,
         zz=ZZ,
+        orders=(1,),
         n_psi=3,
         n_d=6,
         n_f=8,

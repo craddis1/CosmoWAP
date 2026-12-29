@@ -70,30 +70,6 @@ def get_int_K1(kernel, cosmo_funcs, zz, deg=8, n_p=2000):
     return powers, weights, spline
 
 
-def get_int_r1(p, kernel, cosmo_funcs, zz, deg=8, n_p=2000):
-    """Get values - dont interpolate as very oscillatory - so just call as is very quick"""
-    p_arr = p.flatten()
-    d = cosmo_funcs.comoving_dist(zz)
-    r1 = np.linspace(1e-3, d - 1e-3, n_p)
-
-    # could precompute these few lines
-    terms = []
-    for kern in kernel:
-        terms += getattr(IntK1, kern)(r1, cosmo_funcs, zz=zz, ti=0)
-
-    # now get integral values in p for all kernel terms - survey weights applied after
-    scal = survey_scalars(cosmo_funcs, zz, ti=0)
-    merged = merge_terms(terms)
-    I_arrs, _ = compute_robust_integral(d, p_arr, r1, np.stack(list(merged.values()), axis=-1), deg=deg)
-
-    arr_dict = {}
-    for m, (i, j, wt) in enumerate(merged):
-        I_arr = term_weight(dict(wt), scal) * I_arrs[:, m].reshape(p.shape)
-        arr_dict[(i, j)] = arr_dict[(i, j)] + I_arr if (i, j) in arr_dict else I_arr
-
-    return arr_dict
-
-
 def get_int_K2(kernel, r2, cosmo_funcs, zz, mu, kk):
     """Get kernel 2 array"""
     d = cosmo_funcs.comoving_dist(zz)

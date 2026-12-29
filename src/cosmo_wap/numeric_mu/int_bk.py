@@ -57,6 +57,7 @@ from ._int_bk_common import _Grid as _Grid
 from ._int_bk_common import _integrand as _integrand
 from ._int_bk_common import _kvec as _kvec
 from ._int_bk_common import _layout_terms as _layout_terms
+from ._int_bk_common import _leads as _leads
 from ._int_bk_common import _mode_geometry as _mode_geometry
 from ._int_bk_common import _nodes as _nodes
 from ._int_bk_common import _positions as _positions
@@ -262,6 +263,43 @@ def _project(term, fields, cosmo_funcs, zz, tri, lm, grid, los_leg, n_c, n_az, s
     return out
 
 
+def _sum_terms(
+    terms, fields, cosmo_funcs, zz, flat, lm, los_leg, sigma, n_c, n_az, n_d, n_f, n_psi, x_s, n_s, split, max_size
+):
+    """(l, m) multipoles of the terms, summed, on a flat batch of triangles (k1, k2, k3, theta)"""
+    d = cosmo_funcs.comoving_dist(zz)
+    if n_psi is None:
+        kd = d * np.max(flat[:3])
+        n_psi = (max(16, int(np.ceil(kd / 4))), 16, max(16, int(np.ceil(kd / 2))))
+
+    count = 0
+    for term in terms:
+        _, _, _, I, C = _sides(term, los_leg)
+        spectators = int(I["a"] and I["b"]) if term.part_c == "same" else sum(I[j] and C[j] for j in "ab")
+        count = max(count, spectators)
+    n_x = n_d + 2 * n_f  # a strip has a direct segment and two Filon branches
+    projection_work = n_c // 2 * n_az * n_x * _spectator_work(count, n_s, split)
+    grid_work = max(n_psi) * max(n_x, 4 * (n_f - 1) + 1) * n_c  # Filon's fine grid has refine=4
+    step = max(1, max_size // max(projection_work, grid_work))
+
+    n_tri = flat.shape[1]
+    out = np.zeros((len(lm), n_tri), dtype=complex)
+    for start in range(0, n_tri, step):
+        sl = slice(start, start + step)
+        sides = [x[sl] for x in flat]
+        kvec = _kvec(sides[0], sides[1], sides[3])
+        tri = [x[..., None, None, None, None] for x in sides]
+        for term in terms:
+            if _nodes(term, los_leg, False):
+                grids = _grids(term, los_leg, d, kvec, x_s, n_d, n_f, n_c, n_psi, cosmo_funcs, zz)
+            else:
+                grids = [_grid_0d()]
+            for grid in grids:
+                args = (los_leg, n_c, n_az, sigma, n_s, split, max_size)
+                out[:, sl] += _project(term, fields, cosmo_funcs, zz, tri, lm, grid, *args)
+    return out
+
+
 def get_multipoles_int_fast(
     kernels1,
     kernels2,
@@ -275,7 +313,7 @@ def get_multipoles_int_fast(
     zz=0,
     sigma=None,
     los_leg=2,
-    orders=(1,),
+    orders=(1, 2, 3),
     perms=(0, 1, 2),
     allow_partial=False,
     n_c=None,
@@ -289,6 +327,7 @@ def get_multipoles_int_fast(
     n_s=48,
     split=True,
     max_size=2**21,
+    k_full=None,
 ):
     """(l, m) multipoles of the integrated terms as get_multipoles_int, angles first: at fixed nodes a term is a
     polynomial in x times e^{iW.x}, so on a sphere grid with the pole along W its angular integral is exact - azimuth
@@ -313,52 +352,39 @@ def get_multipoles_int_fast(
     source field and itself (deflection, magnification, kappa^2 and |gamma|^2). Radial shifts by the time delay and
     ISW, and the second order time delay and ISW themselves, are not in.
 
+    k_full: every term where a triangle's longest side is below it, and past it only those that carry the signal (_leads)
+        - < 0.1 s a triangle, where the rest take 5-20 s and are <~ 2% of the local monopole (~10% of the dipole) from
+        k ~ 0.02 at z = 1.7, less at higher k or lower z. None (default) for every term everywhere.
+
     deg and n_p are accepted for compatibility; this path evaluates every integral on nodes.
     max_size targets elements per work array: triangles are batched before grids are built, pieces are streamed and
     rays are chunked before expanding spectators. At least one triangle and one ray are evaluated at a time; it is
-    not a byte limit. Automatic quadrature settings are fixed for the whole batch."""
+    not a byte limit. Automatic quadrature settings are fixed for the whole batch (with k_full, for
+    each of its two sets of terms)."""
     k3, theta = utils.get_theta_k3(k1, k2, k3, theta)
     k1, k2, k3, theta = np.broadcast_arrays(*(np.asarray(x, dtype=float) for x in (k1, k2, k3, theta)))
     fields = _fields((kernels1, kernels2, kernels3), allow_partial)
-    d = cosmo_funcs.comoving_dist(zz)
     n_c = n_c or 10 + max(l for l, _ in lm)
     n_c += n_c % 2
     n_az = n_az or n_c // 2
     x_s = x_s or max(30.0, n_c + 10.0)
-    if n_psi is None:
-        kd = d * np.max((k1, k2, k3))
-        n_psi = (max(16, int(np.ceil(kd / 4))), 16, max(16, int(np.ceil(kd / 2))))
-    elif np.ndim(n_psi) == 0:
+    if np.ndim(n_psi) == 0 and n_psi is not None:
         n_psi = (n_psi,) * 3
 
     terms = list(_terms(fields, los_leg, orders, perms, False))
     if not terms:
         return np.zeros((len(lm),) + k1.shape)
 
-    count = 0
-    for term in terms:
-        _, _, _, I, C = _sides(term, los_leg)
-        spectators = int(I["a"] and I["b"]) if term.part_c == "same" else sum(I[j] and C[j] for j in "ab")
-        count = max(count, spectators)
-    n_x = n_d + 2 * n_f  # a strip has a direct segment and two Filon branches
-    projection_work = n_c // 2 * n_az * n_x * _spectator_work(count, n_s, split)
-    grid_work = max(n_psi) * max(n_x, 4 * (n_f - 1) + 1) * n_c  # Filon's fine grid has refine=4
-    step = max(1, max_size // max(projection_work, grid_work))
-
     shape = k1.shape
-    flat = [x.reshape(-1) for x in (k1, k2, k3, theta)]
+    flat = np.array([x.reshape(-1) for x in (k1, k2, k3, theta)])
     out = np.zeros((len(lm), k1.size), dtype=complex)
-    for start in range(0, k1.size, step):
-        sl = slice(start, start + step)
-        sides = [x[sl] for x in flat]
-        kvec = _kvec(sides[0], sides[1], sides[3])
-        tri = [x[..., None, None, None, None] for x in sides]
-        for term in terms:
-            if _nodes(term, los_leg, False):
-                grids = _grids(term, los_leg, d, kvec, x_s, n_d, n_f, n_c, n_psi, cosmo_funcs, zz)
-            else:
-                grids = [_grid_0d()]
-            for grid in grids:
-                args = (los_leg, n_c, n_az, sigma, n_s, split, max_size)
-                out[:, sl] += _project(term, fields, cosmo_funcs, zz, tri, lm, grid, *args)
+    groups = [(terms, slice(None))]
+    if k_full is not None:  # the small terms only on the large scales
+        low = np.max(flat[:3], axis=0) < k_full
+        groups = [([t for t in terms if _leads(t)], slice(None)), ([t for t in terms if not _leads(t)], low)]
+    for group, tris in groups:
+        sides = flat[:, tris]
+        if group and sides.size:
+            args = (los_leg, sigma, n_c, n_az, n_d, n_f, n_psi, x_s, n_s, split, max_size)
+            out[:, tris] += _sum_terms(group, fields, cosmo_funcs, zz, sides, lm, *args)
     return out.reshape((len(lm),) + shape)

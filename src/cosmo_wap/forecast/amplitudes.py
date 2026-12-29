@@ -31,7 +31,7 @@ def as_list(value):
 
 def resolve_signal(kernels, bk_kernels, terms, bk_terms, pkln=None, bkln=None):
     """The signal model of get_fish/Sampler: kernels (None -> ['N']) for both probes - bk_kernels (None) keeps
-    those with a second order part - and terms (bk_terms None -> terms) the analytic contributions on top"""
+    the local ones, as the integrated bispectrum is slow - and terms (bk_terms None -> terms) the analytic contributions on top"""
     pk_hint = " (kernels defaults to ['N'])" if kernels is None else ""
     bk_hint = " (bk_kernels follows kernels)" if bk_kernels is None else ""
     kernels = ["N"] if kernels is None else as_list(kernels)
@@ -39,7 +39,7 @@ def resolve_signal(kernels, bk_kernels, terms, bk_terms, pkln=None, bkln=None):
         bk_kernels = [name for name in kernels if name in BK_KERNEL_NAMES]
         if bkln and len(bk_kernels) < len(kernels):
             dropped = sorted(set(kernels) - BK_KERNEL_NAMES)
-            logger.info("bk_kernels: %s have no second order kernel - left out of the bispectrum", dropped)
+            logger.info("bk_kernels: %s left out of the bispectrum - name them in bk_kernels to include them", dropped)
     else:
         bk_kernels = as_list(bk_kernels)
     if bk_terms is None:

@@ -1,11 +1,12 @@
 """Tests for cosmo_wap.forecast — FullForecast, PkForecast, BkForecast data vectors, covariances, SNR."""
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pytest
 from scipy.special import eval_legendre
 
 from cosmo_wap.forecast import FullForecast
-from cosmo_wap.forecast.core import Forecast, contract
+from cosmo_wap.forecast.core import Forecast, contract, joint_inv_cov
 from cosmo_wap.forecast.covariances import FullCovBk, FullCovPk
 from cosmo_wap.forecast.triangle_bins import triangle_beta
 from cosmo_wap.lib import utils
@@ -385,6 +386,24 @@ class TestSNR:
         snr = getattr(forecast, f"{probe}_SNR")("NPP", [0], verbose=False)
         assert np.all(snr.real > 0)
 
+    @pytest.mark.parametrize("cov_ng", [False, True])
+    def test_combined_uses_bkmax(self, cosmo_funcs, cov_ng):
+        """combined_SNR cuts the bispectrum at bkmax_func, as bk_SNR and get_fish"""
+        fc = FullForecast(cosmo_funcs, kmax_func=0.1, bkmax_func=0.05, N_bins=1, cov_ng=cov_ng)
+        kw = dict(verbose=False)
+        np.testing.assert_allclose(fc.combined_SNR("NPP", None, [0], **kw), fc.bk_SNR("NPP", [0], **kw), rtol=1e-6)
+        pk, both = fc.pk_SNR("NPP", [0], **kw), fc.combined_SNR("NPP", [0], [0], **kw)
+        if cov_ng:  # correlated, so not a sum - but on the bispectrum's own triangles
+            bins = fc.get_pk_bin(0), fc.get_bk_bin(0)
+            d = tuple(b.get_data_vector("NPP", [0]) for b in bins)
+            np.testing.assert_allclose(both[0], contract(d, joint_inv_cov(*bins, [0], [0]), d), rtol=1e-6)
+        else:
+            np.testing.assert_allclose(both, pk + fc.bk_SNR("NPP", [0], **kw), rtol=1e-6)
+
+    def test_combined_rejects_m(self, forecast):
+        with pytest.raises(NotImplementedError, match="all_m"):
+            forecast.combined_SNR("NPP", [0], [0], m=1, verbose=False)
+
 
 # ── Kaiser kernel K1.N ───────────────────────────────────────────────────────
 
@@ -474,3 +493,38 @@ class TestMultiTracerDerivatives:
         fish = forecast_mt.get_fish(["Omega_m"], kernels=[], terms="NPP", pkln=[0, 2], all_tracer=True, verbose=False)
         assert np.all(np.isfinite(fish.fisher_matrix))
         assert fish.fisher_matrix[0, 0] > 0
+
+
+class TestPlotCov:
+    """plot_cov has a label for every row of the covariance, whatever the tracers and multipoles"""
+
+    @staticmethod
+    def labels(fc, ln, **kwargs):
+        fc.get_cov_mat(ln)
+        ax = fc.cov.plot_cov(ln, **kwargs).mappable.axes
+        text = [label.get_text() for label in ax.get_yticklabels()]
+        assert ax.collections[0].get_array().shape == (len(text), len(text))
+        plt.close("all")
+        return text
+
+    def test_single_tracer(self, pk_bin, bk_bin):
+        assert self.labels(pk_bin, [0, 2]) == ["$P_{0}$", "$P_{2}$"]
+        assert self.labels(bk_bin, [0, 2], rotation=45) == ["$B_{0}$", "$B_{2}$"]
+
+    def test_multi_tracer(self, forecast_mt):
+        pk = self.labels(forecast_mt.get_pk_bin(0, all_tracer=True), [0, 1], lnrwidth=1.0)
+        assert pk == [rf"$P^{{\rm {ab}}}_{{0}}$" for ab in ("BB", "BF", "FF")] + [r"$P^{\rm BF}_{1}$"]
+        for all_tracer, legs in ((True, "BBB BBF BFF FFF"), (8, "BBB BBF BFB FBB BFF FBF FFB FFF")):
+            bk = self.labels(forecast_mt.get_bk_bin(0, all_tracer=all_tracer), [0], log=False)
+            assert bk == [rf"$B^{{\rm {abc}}}_{{0}}$" for abc in legs.split()]
+
+    def test_all_m(self, cosmo_funcs):
+        fc = FullForecast(cosmo_funcs, kmax_func=0.05, N_bins=1, all_m=True)
+        assert self.labels(fc.get_bk_bin(0), [0, 1]) == ["$B_{0,0}$", "$B_{1,0}$", "$B_{1,1}$"]
+
+    def test_other_multipoles_than_computed(self, pk_bin):
+        """ln is what is plotted, not the last covariance computed"""
+        pk_bin.get_cov_mat([0])
+        array = pk_bin.cov.plot_cov([0, 2]).mappable.get_array()
+        plt.close("all")
+        assert array.shape == (2, 2)

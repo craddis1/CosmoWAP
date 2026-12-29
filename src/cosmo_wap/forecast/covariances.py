@@ -70,6 +70,53 @@ def shell_modes(kk, dk, bb):
 
 
 # so could create a base Cov class - but there is not a huge amount of overlap - but perhaps for cross-PkBK
+def _plot_cov(
+    cov,
+    labels,
+    cbar_label,
+    real=True,
+    log=True,
+    vmin=None,
+    vmax=None,
+    cmap="RdBu",
+    lnrwidth=None,
+    figsize=(10, 7),
+    rotation=0,
+    **kwargs,
+):
+    """Colour grid of one covariance matrix (N, N), a label per row - for the plot_cov of FullCovPk and FullCovBk.
+
+    real: plot the real part, else the imaginary (only odd x even multipoles have one)
+    log: log scale of the absolute value - or of the signed one with lnrwidth, linear within +-lnrwidth of zero
+    kwargs go to the colourbar label. Returns the colourbar"""
+    cov = cov.real if real else cov.imag
+    norm = None
+    if log:
+        size = np.abs(cov)
+        vmin = vmin or size[size > 0].min()
+        vmax = vmax or size.max()
+        if lnrwidth:
+            norm = SymLogNorm(linthresh=lnrwidth, linscale=1, vmin=-vmin, vmax=vmax)
+        else:  # for regular log plots set zero value to white
+            cov, norm = size, LogNorm(vmin, vmax=vmax)
+            cmap = plt.get_cmap(cmap).copy()
+            cmap.set_under("white")  # You can also use 'white', '#dddddd', etc.
+
+    fig, ax = plt.subplots(figsize=figsize)
+    im = ax.pcolormesh(cov, cmap=cmap, norm=norm)
+
+    ticks = np.arange(0.5, len(labels) + 0.5)
+    ax.set_xticks(ticks, labels=labels, rotation=rotation, ha="right" if rotation else "center", rotation_mode="anchor")
+    if rotation:
+        offset = mtransforms.ScaledTranslation(15 / 72, 0, fig.dpi_scale_trans)
+        for lbl in ax.get_xticklabels():
+            lbl.set_transform(lbl.get_transform() + offset)
+    ax.set_yticks(ticks, labels=labels)
+    cbar = fig.colorbar(im)
+    cbar.set_label(cbar_label, **kwargs)
+    return cbar
+
+
 class FullCovPk:
     def __init__(self, fc, cf_mat, cov_terms, sigma=None, n_mu=64, fast=False, nonlin=False, kernels=True):
         """
@@ -256,92 +303,15 @@ class FullCovPk:
 
         return cov_mt
 
-    def plot_cov(
-        self,
-        ln,
-        kn=0,
-        real=True,
-        log=True,
-        vmin=None,
-        vmax=None,
-        cmap="RdBu",
-        lnrwidth=None,
-        figsize=(10, 7),
-        rotation=0,
-        **kwargs,
-    ):
-        """Lets plot the covariance"""
-        if hasattr(self, "cov"):
-            cov = self.cov
-        else:
-            cov = self.get_cov(ln)
-
+    def plot_cov(self, ln, kn=0, **kwargs):
+        """Lets plot the covariance - for the kn-th k-bin, see _plot_cov for the options"""
         labels = []
         for l in ln:
-            if l & 1:
-                labels.append(rf"$P^{{\rm BF}}_{l}$")
-            else:  # If even
-                labels.extend([rf"$P^{{\rm BB}}_{{{l}}}$", rf"$P^{{\rm BF}}_{{{l}}}$", rf"$P^{{\rm FF}}_{{{l}}}$"])
-
-        if log and not lnrwidth:  # for regular log plots set zero value to white
-            cmap = plt.get_cmap(cmap).copy()
-            cmap.set_under("white")  # You can also use 'white', '#dddddd', etc.
-
-        plt.figure(figsize=figsize)
-        if real:
-            if log:
-                if not vmin:
-                    vmin = np.abs(cov[..., kn].real).min()
-                if not vmax:
-                    vmax = np.abs(cov[..., kn].real).max()
-
-                if lnrwidth:
-                    plt.pcolormesh(
-                        cov[..., kn].real,
-                        cmap=cmap,
-                        norm=SymLogNorm(linthresh=lnrwidth, linscale=1, vmin=-vmin, vmax=vmax),
-                    )
-                else:
-                    plt.pcolormesh(np.abs(cov[..., kn].real), cmap=cmap, norm=LogNorm(vmin, vmax=vmax))
-
-            else:
-                plt.pcolormesh(cov[..., kn].real, cmap=cmap)
-        else:
-            if log:
-                if not vmin:
-                    vmin = np.abs(cov[..., kn].imag).min()
-                if not vmax:
-                    vmax = np.abs(cov[..., kn].imag).max()
-
-                if lnrwidth:
-                    plt.pcolormesh(
-                        cov[..., kn].imag,
-                        cmap=cmap,
-                        norm=SymLogNorm(linthresh=lnrwidth, linscale=1, vmin=-vmin, vmax=vmax),
-                    )
-                else:
-                    plt.pcolormesh(np.abs(cov[..., kn].imag), cmap=cmap, norm=LogNorm(vmin, vmax=vmax))
-
-            else:
-                plt.pcolormesh(cov[..., kn].imag, cmap=cmap)
-
-        ha = "right" if rotation else "center"
-        plt.xticks(
-            np.arange(0.5, len(labels) + 0.5),
-            labels=labels,
-            rotation=rotation,
-            ha=ha,
-            rotation_mode="anchor",
-        )
-        if rotation:
-            ax = plt.gca()
-            offset = mtransforms.ScaledTranslation(15 / 72, 0, ax.figure.dpi_scale_trans)
-            for lbl in ax.get_xticklabels():
-                lbl.set_transform(lbl.get_transform() + offset)
-        plt.yticks(np.arange(0.5, len(labels) + 0.5), labels=labels)
-        cbar = plt.colorbar()
-        cbar.set_label(r"$|C[P^{ab}_{\ell_i},P^{cd}_{\ell_j}](k)|$", **kwargs)
-        return cbar
+            if not self.fc.all_tracer:
+                labels.append(rf"$P_{{{l}}}$")
+            else:  # rows as get_multi_tracer
+                labels += [rf"$P^{{\rm {ab}}}_{{{l}}}$" for ab in (["BF"] if l & 1 else ["BB", "BF", "FF"])]
+        return _plot_cov(self.get_cov(ln)[..., kn], labels, r"$|C[P^{ab}_{\ell_i},P^{cd}_{\ell_j}](k)|$", **kwargs)
 
 
 class FullCovBk:
@@ -597,96 +567,18 @@ class FullCovBk:
 
         return cov_mt
 
-    def plot_cov(
-        self,
-        ln,
-        kn=0,
-        real=True,
-        log=True,
-        vmin=None,
-        vmax=None,
-        cmap="RdBu",
-        lnrwidth=None,
-        figsize=(10, 7),
-        rotation=0,
-        **kwargs,
-    ):
-        """Lets plot the covariance"""
-        if hasattr(self, "cov"):
-            cov = self.cov
-        else:
-            cov = self.get_cov(ln)
-
+    def plot_cov(self, ln, kn=0, **kwargs):
+        """Lets plot the covariance - for the kn-th triangle, see _plot_cov for the options"""
+        ln = self.fc.multipoles(ln)  # every (l, m) with all_m
         labels = []
         for l in ln:
-            labels.extend(
-                [
-                    rf"$B^{{\rm BBB}}_{{{l}}}$",
-                    rf"$B^{{\rm BBF}}_{{{l}}}$",
-                    rf"$B^{{\rm BFF}}_{{{l}}}$",
-                    rf"$B^{{\rm FFF}}_{{{l}}}$",
-                ]
-            )
-
-        if log and not lnrwidth:  # for regular log plots set zero value to white
-            cmap = plt.get_cmap(cmap).copy()
-            cmap.set_under("white")  # You can also use 'white', '#dddddd', etc.
-
-        plt.figure(figsize=figsize)
-        if real:
-            if log:
-                if not vmin:
-                    vmin = np.abs(cov[..., kn].real).min()
-                if not vmax:
-                    vmax = np.abs(cov[..., kn].real).max()
-
-                if lnrwidth:
-                    plt.pcolormesh(
-                        cov[..., kn].real,
-                        cmap=cmap,
-                        norm=SymLogNorm(linthresh=lnrwidth, linscale=1, vmin=-vmin, vmax=vmax),
-                    )
-                else:
-                    plt.pcolormesh(np.abs(cov[..., kn].real), cmap=cmap, norm=LogNorm(vmin, vmax=vmax))
-
-            else:
-                plt.pcolormesh(cov[..., kn].real, cmap=cmap)
-        else:
-            if log:
-                if not vmin:
-                    vmin = np.abs(cov[..., kn].imag).min()
-                if not vmax:
-                    vmax = np.abs(cov[..., kn].imag).max()
-
-                if lnrwidth:
-                    plt.pcolormesh(
-                        cov[..., kn].imag,
-                        cmap=cmap,
-                        norm=SymLogNorm(linthresh=lnrwidth, linscale=1, vmin=-vmin, vmax=vmax),
-                    )
-                else:
-                    plt.pcolormesh(np.abs(cov[..., kn].imag), cmap=cmap, norm=LogNorm(vmin, vmax=vmax))
-
-            else:
-                plt.pcolormesh(cov[..., kn].imag, cmap=cmap)
-
-        ha = "right" if rotation else "center"
-        plt.xticks(
-            np.arange(0.5, len(labels) + 0.5),
-            labels=labels,
-            rotation=rotation,
-            ha=ha,
-            rotation_mode="anchor",
-        )
-        if rotation:
-            ax = plt.gca()
-            offset = mtransforms.ScaledTranslation(15 / 72, 0, ax.figure.dpi_scale_trans)
-            for lbl in ax.get_xticklabels():
-                lbl.set_transform(lbl.get_transform() + offset)
-        plt.yticks(np.arange(0.5, len(labels) + 0.5), labels=labels)
-        cbar = plt.colorbar()
-        cbar.set_label(r"$|C[B^{abc}_{\ell_i},B^{def}_{\ell_j}](k_1,k_2,k_3)|$", **kwargs)
-        return cbar
+            sub = rf"{{{l[0]},{l[1]}}}" if isinstance(l, tuple) else rf"{{{l}}}"
+            if not self.fc.all_tracer:
+                labels.append(rf"$B_{sub}$")
+            else:  # rows as get_multi_tracer
+                labels += [rf"$B^{{\rm {''.join('BF'[t] for t in legs)}}}_{sub}$" for legs in self.fc.placements]
+        cbar_label = r"$|C[B^{abc}_{\ell_i},B^{def}_{\ell_j}](k_1,k_2,k_3)|$"
+        return _plot_cov(self.get_cov(ln)[..., kn], labels, cbar_label, **kwargs)
 
 
 def _triangle_layout(fc):

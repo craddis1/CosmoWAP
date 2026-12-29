@@ -63,7 +63,19 @@ The PNG kernels are part of each field's :math:`Z_1` and :math:`Z_2` throughout,
 
 By default ``'LP'`` leaves out the :math:`(\mathcal{H}/k)^3` and :math:`(\mathcal{H}/k)^4` terms of the second-order kernel. Setting ``cosmo_funcs.full_betas = True`` adds them: :math:`\beta_1`-:math:`\beta_5` of arXiv:2011.13660 eq (3.24), and the coupling of the scale-dependent PNG bias to first-order projection effects (:math:`\Upsilon_3`-:math:`\Upsilon_5` of eq (3.26)), which enters a field only if it has both ``'LP'`` and a PNG kernel. :math:`\Upsilon_1` and :math:`\Upsilon_2` are already included through the relativistic :math:`Z_1` on the primordial bispectrum. The paper derives the :math:`\Upsilon`'s for local PNG only; ``'Eq'`` and ``'Orth'`` use the same couplings with their own :math:`b_{01}(z)`. The analytic ``GR1``/``GR2`` terms ignore the flag.
 
-``'I'`` (integrated effects) has no second-order kernel yet.
+Integrated kernels
+~~~~~~~~~~~~~~~~~~
+
+``'I'``, ``'L'``, ``'TD'``, ``'ISW'`` and ``'kappa_g'`` can be listed with the local kernels, e.g. ``kernels=['N', 'LP', 'I']`` - with them, as most of the signal is cross terms between the two. ``numeric_mu.int_bk.get_multipoles_int_fast`` computes the terms with one, two and three integrated fields. A few things to know:
+
+- **It is incomplete.** The second-order part is lensing only: :math:`\kappa^{(2)}` and the products of first-order lensing with the density and with itself. The time delay and ISW enter at first order only, on their own and in ``'I'``.
+- **It is slow.** Every term is computed on triangles with all sides below ``bk.combined.INT_K_FULL`` (0.02 :math:`h/\mathrm{Mpc}`), 5-10 s each. Past it only the terms that carry the signal are, < 0.1 s each - what is left out is ~2% of the local monopole just past the switch at :math:`z = 1.7`, up to ~7% on nearly flat triangles, and less at higher :math:`k` or lower :math:`z`.
+- **Not on flat triangles.** Within ~0.1% of :math:`k_1 = k_2 + k_3` the integrals can be far off or NaN. The default ``bin_avg=True`` stays clear of it, but the bin centres of ``bin_avg=False`` include exactly flat triangles.
+- **No radial window.** The lensing is as an infinitely deep bin sees it, which is too large once a side is below :math:`\sim 2\pi/\Delta r`, squeezed triangles included.
+- **No PNG cross terms.** The PNG kernels stay in the local part.
+- **The line of sight is** :math:`\mathbf{x}_3`, the default ``r = s = 0`` - others raise.
+
+In forecasts they go in ``bk_kernels`` - see :ref:`available-terms`.
 
 Analytic Terms
 --------------
