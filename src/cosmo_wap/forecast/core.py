@@ -381,7 +381,7 @@ class Forecast(ABC):
         elif param in ["fNL", "fNL_loc", "fNL_eq", "fNL_orth", "t", "r", "s"]:
             # mainly for fnl but for any kwarg. fNL shape is determine by whats included in base terms...
             # also could make broadcastable....
-            if param in kwargs:
+            if kwargs.get(param) is not None:  # t=None is each multipole's default
                 h = kwargs[param] * dh
 
                 def get_func_h(h, l):
@@ -539,7 +539,7 @@ class Forecast(ABC):
         self.cov_mat = self.get_cov_mat(ln, sigma=sigma, **kwargs)
         return self.invert_matrix(self.cov_mat, pinv_rtol)
 
-    def SNR(self, func, ln, param=None, param2=None, m=0, t=0, r=0, s=0, sigma=None, nonlin=False, **kwargs):
+    def SNR(self, func, ln, param=None, param2=None, m=0, t=None, r=0, s=0, sigma=None, nonlin=False, **kwargs):
         """Compute SNR:
 
         Data vector is shape (ln,kk) in single tracer and (ln,3,kk) for multi-tracer
@@ -579,7 +579,7 @@ class Forecast(ABC):
         param=None,
         param2=None,
         m=0,
-        t=0,
+        t=None,
         r=0,
         s=0,
         sigma=None,
@@ -737,7 +737,7 @@ class PkForecast(Forecast):
         param=None,
         m=0,
         sigma=None,
-        t=0,
+        t=None,
         r=0,
         s=0,
         kernels=None,
@@ -921,7 +921,7 @@ class BkForecast(Forecast):
         return WoodburyInvCov([(inv_cov, bb.U, bb.shell)], bb.lam, bb.n_shell)
 
     def get_data_vector(
-        self, func, ln, param=None, m=0, sigma=None, t=0, r=0, s=0, kernels=None, _kernel_cache=None, **kwargs
+        self, func, ln, param=None, m=0, sigma=None, t=None, r=0, s=0, kernels=None, _kernel_cache=None, **kwargs
     ):
         """Get bispectrum data vector
         Either just signal or derivative wrt parameter if param is provided - e.g. for fisher.

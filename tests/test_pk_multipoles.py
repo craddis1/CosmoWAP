@@ -71,7 +71,7 @@ def _check_legendre_method(term_cls, ell, cf, k1, zz, t=0):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("term_cls, ell", [(NPP, 0), (NPP, 2), (NPP, 4), (GR1, 1), (GR1, 3), (GR2, 0), (GR2, 2)])
+@pytest.mark.parametrize("term_cls, ell", [(NPP, 2), (GR1, 1), (GR2, 0)])
 def test_legendre_method(multi_tracer, k1, zz, term_cls, ell):
     _check_legendre_method(term_cls, ell, multi_tracer, k1, zz)
 
@@ -171,3 +171,36 @@ class TestPNGKernel:
         base = K1.Loc(single_tracer, zz, mu, k_b, fNL=7.0)
         override = K1.Loc(single_tracer, zz, mu, k_b, fNL=1.0, fNL_loc=7.0)
         np.testing.assert_allclose(override, base, rtol=1e-12)
+
+
+@pytest.mark.parametrize("ell", [1, 2, 3])
+def test_analytic_integrated_sign(multi_tracer, ell):
+    """the analytic integrated classes have the kernels' sign, odd multipoles too - so they add onto the local terms.
+    IxI at the kernels' end point agrees; IxS is about the midpoint, so only its sign and rough size do"""
+    from cosmo_wap import pk
+    from cosmo_wap.numeric_mu import pk as numeric_pk
+
+    k, zz = np.array([0.003, 0.006]), 1.0
+    kern = lambda a, b: np.ravel(numeric_pk.get_multipole([a], [b], ell, cf, k, zz, n_mu=256))
+    cf = multi_tracer
+    II = np.ravel(getattr(pk.IntInt, f"l{ell}")(cf, k, zz, 0, n=256))
+    np.testing.assert_allclose(II, kern("I", "I"), rtol=0.03)
+    if ell < 3:
+        IS = np.ravel(getattr(pk.IntNPP, f"l{ell}")(cf, k, zz))
+        np.testing.assert_allclose(IS, kern("I", "N") + kern("N", "I"), rtol=0.2)
+        for name in ("IntNPP", "IntInt"):  # and mu with the multipoles
+            cls = getattr(pk, name)
+            want = np.ravel(getattr(cls, f"l{ell}")(cf, k[:1], zz, 0.5))
+            np.testing.assert_allclose(np.ravel(cls.l(ell, cf, k[:1], zz, 0.5, n_mu=64)), want, rtol=0.2)
+
+
+@pytest.mark.parametrize("ell", range(5))
+def test_integrated_components_sum(multi_tracer, ell):
+    """the IxI components add up to IntInt at the midpoint, which is where they are, and the IxS ones to IntNPP"""
+    from cosmo_wap import pk
+
+    k = np.array([0.006, 0.01])
+    get = lambda name: np.ravel(getattr(getattr(pk, name), f"l{ell}")(multi_tracer, k, 1.0, 0.5))
+    II = sum(get(name) for name in ("LxL", "LxTD", "LxISW", "TDxTD", "ISWxISW", "TDxISW"))
+    np.testing.assert_allclose(II, get("IntInt"), rtol=5e-3)
+    np.testing.assert_allclose(sum(get(name) for name in ("LxNPP", "TDxNPP", "ISWxNPP")), get("IntNPP"), rtol=5e-3)

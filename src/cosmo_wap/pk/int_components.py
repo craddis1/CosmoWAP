@@ -4,6 +4,8 @@ from cosmo_wap.lib.integrated import BaseInt
 from cosmo_wap.lib import utils
 
 
+# the exported integrands are P(k,-mu) = P(k,mu)* in the convention of the rest of the code, f(x) = int e^{ik.x} f(k) with
+# field 1 at +k (2511.09466 eqs 2.2, 2.14) - so mu is conjugated and the odd multipoles change sign where they are called
 class LxL(BaseInt):
     @staticmethod
     def l0(cosmo_funcs, k1, zz=0, t=1/2, sigma=0, n=128, n2=None, fast=True):
@@ -47,7 +49,7 @@ class LxL(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxL.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxL.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -127,7 +129,7 @@ class LxL(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxL.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxL.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -208,7 +210,7 @@ class LxL(BaseInt):
 
 class LxTD(BaseInt):
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=0, n=128, n2=None, fast=True):
         return BaseInt.double_int(LxTD.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
@@ -249,7 +251,7 @@ class LxTD(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxTD.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxTD.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -330,7 +332,7 @@ class LxTD(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxTD.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxTD.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -411,7 +413,7 @@ class LxTD(BaseInt):
 
 class LxISW(BaseInt):
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=0, n=128, n2=None, fast=True):
         return BaseInt.double_int(LxISW.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
@@ -452,7 +454,7 @@ class LxISW(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -533,7 +535,7 @@ class LxISW(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(LxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(LxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -614,7 +616,7 @@ class LxISW(BaseInt):
 
 class TDxTD(BaseInt):
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=0, n=128, n2=None, fast=True):
         return BaseInt.double_int(TDxTD.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
@@ -655,7 +657,7 @@ class TDxTD(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(TDxTD.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(TDxTD.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -720,7 +722,7 @@ class TDxTD(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(TDxTD.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(TDxTD.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -785,7 +787,7 @@ class TDxTD(BaseInt):
 
 class ISWxISW(BaseInt):
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=0, n=128, n2=None, fast=True):
         return BaseInt.double_int(ISWxISW.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
@@ -826,7 +828,7 @@ class ISWxISW(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(ISWxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -891,7 +893,7 @@ class ISWxISW(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(ISWxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -956,8 +958,8 @@ class ISWxISW(BaseInt):
 
 class TDxISW(BaseInt):
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=0, n=128, n2=None, fast=True):
+        return BaseInt.double_int(TDxISW.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l0_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -997,7 +999,7 @@ class TDxISW(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(TDxISW.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -1030,7 +1032,7 @@ class TDxISW(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l1_terms2, l1_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l2(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l2_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return BaseInt.double_int(TDxISW.l2_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l2_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -1062,7 +1064,7 @@ class TDxISW(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l2_terms2, l2_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return -BaseInt.double_int(TDxISW.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
@@ -1094,7 +1096,7 @@ class TDxISW(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,l3_terms2, l3_terms1,cosmo_funcs, k1, zz, fast=fast,**kwargs) # parse functions as well
 
     def l4(cosmo_funcs, k1, zz=0, t=0, sigma=0, n=128, n2=None, fast=True):
-        return BaseInt.double_int(ISWxISW.l4_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+        return BaseInt.double_int(TDxISW.l4_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
     def l4_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):

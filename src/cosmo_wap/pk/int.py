@@ -5,6 +5,8 @@ from cosmo_wap.lib.angular_integrate import legendre
 from cosmo_wap.lib import utils
 
 
+# the exported integrands are P(k,-mu) = P(k,mu)* in the convention of the rest of the code, f(x) = int e^{ik.x} f(k) with
+# field 1 at +k (2511.09466 eqs 2.2, 2.14) - so mu is conjugated and the odd multipoles change sign where they are called
 class IntNPP(BaseInt):
     @staticmethod
     def mu_integrand(xd,mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128):
@@ -27,17 +29,17 @@ class IntNPP(BaseInt):
     @staticmethod
     def mu(mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
         """2D P(k,mu) power spectra"""
-        return BaseInt.single_int(IntNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div)
+        return np.conj(BaseInt.single_int(IntNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div))
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(IntNPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n ,n_mu=n_mu)
 
     ############################ Seperate Multipoles - with analytic mu integration #################################
 
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, remove_div=False):
         return BaseInt.single_int(IntNPP.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div,source_func=IntNPP.l0_source)
 
     @staticmethod
@@ -75,7 +77,7 @@ class IntNPP(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(IntNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div,source_func=IntNPP.l1_source)
+        return -BaseInt.single_int(IntNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div,source_func=IntNPP.l1_source)
 
     @staticmethod
     def l1_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -143,7 +145,7 @@ class IntNPP(BaseInt):
         return expr
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(IntNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div, source_func=IntNPP.l3_source)
+        return -BaseInt.single_int(IntNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div, source_func=IntNPP.l3_source)
 
     @staticmethod
     def l3_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -212,7 +214,7 @@ class IntNPP(BaseInt):
 
 class IntInt(BaseInt):
     @staticmethod
-    def mu_integrand(xd1,xd2,mu,cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True,**kwargs):
+    def mu_integrand(xd1,xd2,mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True,**kwargs):
         """2D P(k,mu) power spectra - this returns the integrand - so returns array (k,mu,xd1,xd2)"""
         baseint = BaseInt(cosmo_funcs)
 
@@ -244,12 +246,12 @@ class IntInt(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,int_terms2,int_terms1,mu,cosmo_funcs,k1,zz,fast=fast,**kwargs) # parse functions as well
 
     @staticmethod
-    def mu(mu, cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True):
+    def mu(mu, cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True):
         """2D P(k,mu) power spectra - returns 2D array (k,mu)"""
-        return BaseInt.double_int(IntInt.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, fast=fast)
+        return np.conj(BaseInt.double_int(IntInt.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, fast=fast))
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128, n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(IntInt.mu,l,cosmo_funcs, k1, zz, t, sigma, n=n ,n_mu=n_mu)
 
@@ -292,11 +294,11 @@ class IntInt(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,int_terms2, int_terms1,cosmo_funcs, k1, zz, t,fast=fast,**kwargs) # parse functions as well
 
     @staticmethod
-    def l1(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n2=None, fast=True):
-        return BaseInt.double_int(IntInt.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2,fast=fast)
+    def l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, n2=None, fast=True):
+        return -BaseInt.double_int(IntInt.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2,fast=fast)
 
     @staticmethod
-    def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0.5, sigma=None, fast=True,**kwargs):
+    def l1_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
 
         baseint = BaseInt(cosmo_funcs)
 
@@ -330,11 +332,11 @@ class IntInt(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,int_terms2, int_terms1,cosmo_funcs, k1, zz,t, fast=fast,**kwargs) # parse functions as well
 
     @staticmethod
-    def l2(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n2=None, fast=True):
+    def l2(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, n2=None, fast=True):
         return BaseInt.double_int(IntInt.l2_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
-    def l2_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0.5, sigma=None, fast=True,**kwargs):
+    def l2_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
         baseint = BaseInt(cosmo_funcs)
 
         # allow broadcasting of k1 and zz with xd
@@ -366,11 +368,11 @@ class IntInt(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,int_terms2, int_terms1,cosmo_funcs, k1, zz,t, fast=fast,**kwargs) # parse functions as well
 
     @staticmethod
-    def l3(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n2=None, fast=True):
-        return BaseInt.double_int(IntInt.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
+    def l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, n2=None, fast=True):
+        return -BaseInt.double_int(IntInt.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
-    def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0.5, sigma=None, fast=True,**kwargs):
+    def l3_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
         baseint = BaseInt(cosmo_funcs)
 
         # allow broadcasting of k1 and zz with xd
@@ -402,11 +404,11 @@ class IntInt(BaseInt):
         return BaseInt.int_2Dgrid(xd1,xd2,int_terms2, int_terms1,cosmo_funcs, k1, zz,t, fast=fast,**kwargs) # parse functions as well
 
     @staticmethod
-    def l4(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n2=None, fast=True):
+    def l4(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, n2=None, fast=True):
         return BaseInt.double_int(IntInt.l4_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, n2=n2, fast=fast)
 
     @staticmethod
-    def l4_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0.5, sigma=None, fast=True,**kwargs):
+    def l4_integrand(xd1, xd2, cosmo_funcs, k1, zz, t=0, sigma=None, fast=True,**kwargs):
         baseint = BaseInt(cosmo_funcs)
 
         # allow broadcasting of k1 and zz with xd

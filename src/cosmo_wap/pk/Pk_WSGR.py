@@ -26,14 +26,14 @@ class WAGR:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(WAGR.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None):
         Pk,f,D1,b1,xb1,gr1,_,xgr1,_,Pkd,_,d = cosmo_funcs.unpack_pk(k1,zz,GR=True,WS=True)
 
         if sigma is not None:
@@ -179,14 +179,14 @@ class RRGR:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(RRGR.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None):
         Pk,f,D1,b1,xb1,gr1,_,xgr1,_,Pkd,_,d,fd,Dd,bd1,xbd1,_,_,_,_,grd1,xgrd1 = cosmo_funcs.unpack_pk(k1,zz,GR=True,WS=True,RR=True)
 
         if sigma is not None:

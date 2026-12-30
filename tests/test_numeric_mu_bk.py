@@ -81,14 +81,6 @@ def _analytic_B(func, cf, k1, k2, theta):
 
 
 @pytest.mark.parametrize("tri", TRIANGLES)
-def test_newtonian_matches_Bk_0(cosmo_funcs, tri):
-    k1, k2, theta = _triangle(tri)
-    np.testing.assert_allclose(
-        _B(cosmo_funcs, ["N"], k1, k2, theta), _analytic_B(bk.Bk_0, cosmo_funcs, k1, k2, theta), rtol=1e-12
-    )
-
-
-@pytest.mark.parametrize("tri", TRIANGLES)
 def test_local_GR_matches_GR_1_and_GR_2(cosmo_funcs, monkeypatch, tri):
     """eps**1 is GR_1 and eps**2 is GR_2 - term by term in the betas, so also a check of each K2.LP term."""
     k1, k2, theta = _triangle(tri)

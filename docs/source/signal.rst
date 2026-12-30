@@ -94,7 +94,7 @@ The kernels are leading order in :math:`r/d`, so they have no line of sight to c
 - power spectrum: ``t``, :math:`\mathbf{d} = (1-t)\,\mathbf{x}_1 + t\,\mathbf{x}_2`
 - bispectrum: ``r``, ``s``, :math:`\mathbf{d} = r\,\mathbf{x}_1 + s\,\mathbf{x}_2 + (1-r-s)\,\mathbf{x}_3`
 
-The default is an end point everywhere - ``t = 0`` (:math:`\mathbf{x}_1`) and ``r = s = 0`` (:math:`\mathbf{x}_3`) - in the analytic classes, ``pk_func``/``bk_func``, the forecasts and ``Model``. ``t = 0.5`` is the midpoint and ``r = s = 1/3`` the triplet centroid.
+The bispectrum's default is the end point, ``r = s = 0`` (:math:`\mathbf{x}_3`), and ``r = s = 1/3`` is the triplet centroid. The power spectrum's is the midpoint, ``t = 0.5``, for the monopole and the end point, ``t = 0`` (:math:`\mathbf{x}_1`), for every other multipole - in the analytic classes, ``pk_func`` (``t=None``), the forecasts and ``Model``. A ``t`` you pass is used for all of them. The integrated kernels are always about :math:`\mathbf{x}_1`, the monopole included, as are ``Model.pk_mu`` and ``Model`` through a survey window by default.
 
 Specifying a signal
 -------------------

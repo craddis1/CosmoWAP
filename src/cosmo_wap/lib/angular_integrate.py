@@ -27,10 +27,11 @@ def int_mu(func, n_mu, cosmo_funcs, k1, zz, fast=False, **kwargs):
 
 
 # for numerical mu expressions - useful for integrated terms
-def legendre(func, l, cosmo_funcs, k1, zz, t=0, sigma=None, n_mu=16, **kwargs):
+def legendre(func, l, cosmo_funcs, k1, zz, t=None, sigma=None, n_mu=16, **kwargs):
     """
     implements single legendre guass integral over mu for powerspectrum term
     """
+    t = utils.los_t(t, l)
 
     def integrand(mu, cosmo_funcs, k1, zz, t, sigma, **kwargs):
         leg = scipy.special.eval_legendre(l, mu)

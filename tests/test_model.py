@@ -39,7 +39,7 @@ def multi_tracer(cosmo):
 def test_defaults(cosmo_funcs):
     m = cw.Model(cosmo_funcs)
     assert m.kernels == m.kernels2 == m.kernels3 == ["N"] and m.wide_separation == ()
-    assert m.t == 0 and (m.r, m.s) == (0, 0)  # end points: x1 for pk, x3 for bk
+    assert m.t is None and (m.r, m.s) == (0, 0)  # each multipole's default for pk, x3 for bk
 
 
 def test_wide_separation_resolution(cosmo_funcs):
@@ -108,6 +108,33 @@ def test_swapping_fields_flips_odd_multipoles(cosmo_funcs, ell):
     np.testing.assert_allclose(NL, (-1) ** ell * LN, rtol=1e-10, atol=1e-14 * np.max(np.abs(NL)))
 
 
+def test_default_line_of_sight(cosmo_funcs):
+    """the midpoint for the monopole and x1 for the rest - in Model, xi, pk_func and the classes; pk_mu is about x1"""
+    kw = dict(kernels=["N", "LP"], wide_separation=True)
+    m, end, mid = (cw.Model(cosmo_funcs, t=t, **kw) for t in (None, 0, 0.5))
+    P = m.pk(K, [0, 1, 2], ZZ)
+    np.testing.assert_allclose(P[0], mid.pk(K, 0, ZZ), rtol=1e-12)
+    np.testing.assert_allclose(P[1:], end.pk(K, [1, 2], ZZ), rtol=1e-12)
+    assert np.max(np.abs(P[0] / end.pk(K, 0, ZZ) - 1)) > 1e-6  # and it does matter
+    r = np.array([50.0, 100.0])
+    np.testing.assert_allclose(m.xi(r, 0, ZZ), mid.xi(r, 0, ZZ), rtol=1e-12)
+    np.testing.assert_array_equal(m.pk_mu(K, [0.3], ZZ), end.pk_mu(K, [0.3], ZZ))
+    for ell, t in ((0, 0.5), (2, 0)):
+        want = pk.pk_func("WS", ell, cosmo_funcs, K, zz=ZZ, t=t)
+        np.testing.assert_array_equal(pk.pk_func("WS", ell, cosmo_funcs, K, zz=ZZ), want)
+        np.testing.assert_array_equal(getattr(pk.WS, f"l{ell}")(cosmo_funcs, K, ZZ), want)
+
+
+def test_window_uses_one_line_of_sight(cosmo_funcs):
+    """the window mixes multipoles, so by default they are all about x1 - as with t=0"""
+    s = np.linspace(0, 800, 801)
+    W = SurveyWindow(
+        s, {0: np.exp(-((s / 150.0) ** 2))}, ells=[0, 2], k=[0.01, 0.03], k_in=np.geomspace(1e-3, 0.3, 50), ds=2.0
+    )
+    m, end = (cw.Model(cosmo_funcs, wide_separation=True, t=t) for t in (None, 0))
+    np.testing.assert_array_equal(m.pk(W.k, [0, 2], ZZ, window=W), end.pk(W.k, [0, 2], ZZ, window=W))
+
+
 def test_single_tracer_midpoint_has_no_odd_multipoles(cosmo_funcs):
     kw = dict(kernels=["N", "LP"], wide_separation=True)
     P0 = np.max(np.abs(cw.Model(cosmo_funcs, t=0.5, **kw).pk(K, 0, ZZ)))
@@ -126,8 +153,8 @@ def test_tracer_swap_is_t_to_one_minus_t(multi_tracer, ell):
 
 
 def test_pk_mu_projects_onto_pk(cosmo_funcs):
-    """on get_multipoles' own mu nodes the projection of pk_mu is pk exactly"""
-    m = cw.Model(cosmo_funcs, kernels=["N", "LP"], wide_separation=True)
+    """on get_multipoles' own mu nodes the projection of pk_mu is pk exactly - at one t for every multipole"""
+    m = cw.Model(cosmo_funcs, kernels=["N", "LP"], wide_separation=True, t=0)
     mu, w = numeric_pk.get_mu_grid(48)
     Pmu = m.pk_mu(K, mu, ZZ)
     assert Pmu.shape == (len(K), len(mu))
@@ -385,12 +412,10 @@ def test_xi_windowed(cosmo_funcs):
 def test_xi_windowed_ir_is_finite_and_pairs_with_pk(monkeypatch, custom_ic):
     m = cw.Model(SimpleNamespace(K_MAX=1.0))
 
-    def pk(k, l=0, zz=0, by_order=False):
-        ells = [l] if np.isscalar(l) else l
-        P = np.array([k**-3 * np.exp(-((k / 0.05) ** 2)) if ell == 0 else 0 * k for ell in ells])
-        return {0: P} if by_order else P
+    def pk_orders(k, ells, zz, t):
+        return {0: np.array([k**-3 * np.exp(-((k / 0.05) ** 2)) if ell == 0 else 0 * k for ell in ells])}
 
-    monkeypatch.setattr(m, "pk", pk)
+    monkeypatch.setattr(m, "_pk_orders", pk_orders)
     s = np.linspace(0, 800, 801)
     Q = {0: np.exp(-((s / 150.0) ** 2)), 2: 0.1 * s / 150.0 * np.exp(-((s / 150.0) ** 2))}
     ic = "global"

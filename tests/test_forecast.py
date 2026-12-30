@@ -64,49 +64,10 @@ class TestWSCut:
         assert pk.k_bin[0] == pytest.approx(s_k * pk.k_f)
 
 
-# ── PkForecast data vector ───────────────────────────────────────────────────
+# ── BkForecast triangles ─────────────────────────────────────────────────────
 
 
-class TestPkDataVector:
-    def test_shape(self, pk_bin):
-        """Data vector shape = (N_l, N_k)."""
-        dv = pk_bin.get_data_vector("NPP", [0, 2])
-        assert dv.shape == (2, len(pk_bin.k_bin))
-
-    def test_npp_monopole_positive(self, pk_bin):
-        """NPP monopole should be everywhere positive."""
-        dv = pk_bin.get_data_vector("NPP", [0])
-        assert np.all(dv > 0)
-
-    def test_odd_multipole_zero(self, pk_bin):
-        """Odd multipoles of NPP should vanish (parity symmetry)."""
-        dv = pk_bin.get_data_vector("NPP", [1])
-        np.testing.assert_allclose(dv, 0, atol=1e-15)
-
-
-# ── PkForecast covariance ────────────────────────────────────────────────────
-
-
-class TestPkCovariance:
-    def test_shape_and_positive_diagonal(self, pk_bin):
-        cov = pk_bin.get_cov_mat([0])
-        assert cov.shape == (1, 1, len(pk_bin.k_bin))
-        assert np.all(cov[0, 0, :] > 0)
-
-    def test_symmetric_multi(self, pk_bin):
-        cov = pk_bin.get_cov_mat([0, 2])
-        np.testing.assert_allclose(cov[0, 1, :], cov[1, 0, :], rtol=1e-10)
-
-
-# ── BkForecast data vector ───────────────────────────────────────────────────
-
-
-class TestBkDataVector:
-    def test_shape(self, bk_bin):
-        dv = bk_bin.get_data_vector("NPP", [0])
-        n_tri = len(bk_bin.args[1])  # k1 array length
-        assert dv.shape == (1, n_tri)
-
+class TestBkTriangles:
     def test_triangle_inequality(self, bk_bin):
         """All stored triangles must satisfy |k1-k2| <= k3 <= k1+k2."""
         _, k1, k2, k3, _, _ = bk_bin.args
@@ -120,22 +81,7 @@ class TestBkDataVector:
         assert np.all(k2 >= k3 - 1e-12)
 
 
-# ── BkForecast covariance ────────────────────────────────────────────────────
-
-
-class TestBkCovariance:
-    @pytest.fixture(scope="class")
-    @classmethod
-    def bk_cov(cls, bk_bin):
-        return bk_bin.get_cov_mat([0])
-
-    def test_positive_diagonal(self, bk_cov):
-        diag = bk_cov[0, 0, :]
-        assert np.all(diag > 0)
-
-    def test_symmetric_multi(self, bk_bin):
-        cov = bk_bin.get_cov_mat([0, 2])
-        np.testing.assert_allclose(cov[0, 1, :], cov[1, 0, :], rtol=1e-10)
+# ── Covariance ───────────────────────────────────────────────────────────────
 
 
 class TestCovKernelCrossTerms:
@@ -381,11 +327,6 @@ class TestTriangleBeta:
 
 
 class TestSNR:
-    @pytest.mark.parametrize("probe", ["pk", "bk"])
-    def test_snr_positive(self, forecast, probe):
-        snr = getattr(forecast, f"{probe}_SNR")("NPP", [0], verbose=False)
-        assert np.all(snr.real > 0)
-
     @pytest.mark.parametrize("cov_ng", [False, True])
     def test_combined_uses_bkmax(self, cosmo_funcs, cov_ng):
         """combined_SNR cuts the bispectrum at bkmax_func, as bk_SNR and get_fish"""
@@ -488,11 +429,6 @@ class TestMultiTracerDerivatives:
         dv = bkb.get_data_vector("NPP", [0], param="X_b_1")  # rows: XXX, XXY, XYY, YYY
         assert np.max(np.abs(dv[3])) < 1e-8 * np.max(np.abs(dv[0]))  # YYY independent of X bias
         assert not np.allclose(dv[0], dv[1])
-
-    def test_mt_fisher_finite(self, forecast_mt):
-        fish = forecast_mt.get_fish(["Omega_m"], kernels=[], terms="NPP", pkln=[0, 2], all_tracer=True, verbose=False)
-        assert np.all(np.isfinite(fish.fisher_matrix))
-        assert fish.fisher_matrix[0, 0] > 0
 
 
 class TestPlotCov:

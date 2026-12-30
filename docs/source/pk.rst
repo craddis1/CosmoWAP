@@ -11,7 +11,7 @@ CosmoWAP computes galaxy power spectrum multipoles in redshift space, including 
 Multipoles
 ----------
 
-The multipoles are Legendre moments in :math:`\mu = \hat{\mathbf{k}}\cdot\hat{\mathbf{d}}`, the cosine to the line of sight :math:`\mathbf{d} = (1-t)\,\mathbf{x}_1 + t\,\mathbf{x}_2` (``t = 0`` by default - see :doc:`signal`):
+The multipoles are Legendre moments in :math:`\mu = \hat{\mathbf{k}}\cdot\hat{\mathbf{d}}`, the cosine to the line of sight :math:`\mathbf{d} = (1-t)\,\mathbf{x}_1 + t\,\mathbf{x}_2` (by default the midpoint, ``t = 0.5``, for the monopole and the end point, ``t = 0``, for the rest - see :doc:`signal`):
 
 .. math::
 
@@ -233,11 +233,11 @@ Each class provides multipole methods:
    :param object cosmo_funcs: ``ClassWAP`` instance
    :param k1: Array-like wavevector [h/Mpc]
    :param float zz: Redshift
-   :param float t: LoS parameter t ∈ [0,1] defining endpoint LOS choice
+   :param float t: LoS parameter t ∈ [0,1] - default 0.5 for ``l0`` and 0 for the rest
    :param float sigma: FoG damping
    :return: Power spectrum multipole [(Mpc/h)^3]
 
-.. method:: l(l, cosmo_funcs, k1, zz=0, t=0, sigma=None, n_mu=16)
+.. method:: l(l, cosmo_funcs, k1, zz=0, t=None, sigma=None, n_mu=16)
 
    Any multipole by numerical :math:`\mu` integration, for the classes that have it - not the composites or the integrated-integrated components.
 

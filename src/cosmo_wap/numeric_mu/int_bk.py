@@ -354,7 +354,8 @@ def get_multipoles_int_fast(
 
     k_full: every term where a triangle's longest side is below it, and past it only those that carry the signal (_leads)
         - < 0.1 s a triangle, where the rest take 5-20 s and are <~ 2% of the local monopole (~10% of the dipole) from
-        k ~ 0.02 at z = 1.7, less at higher k or lower z. None (default) for every term everywhere.
+        k ~ 0.02 at z = 1.7 - up to ~7% of the monopole on nearly flat triangles - less at higher k or lower z.
+        None (default) for every term everywhere.
 
     deg and n_p are accepted for compatibility; this path evaluates every integral on nodes.
     max_size targets elements per work array: triangles are batched before grids are built, pieces are streamed and

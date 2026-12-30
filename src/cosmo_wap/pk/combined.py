@@ -5,13 +5,15 @@ import numpy as np
 
 import cosmo_wap.pk as pk
 from cosmo_wap.lib.utils import composite as _composite
+from cosmo_wap.lib.utils import los_t
 from cosmo_wap.pk import PNG, Pk_0, Pk_PP, Pk_WS, Pk_WSGR
 
 
 #so we want create a general power spectrum to have same format as bispectrum bk_func
-def pk_func(term,l,cosmo_funcs,k1,zz=0,t=0,sigma=None,n=None,kernels=None,mu_grid=None,window=None,**kwargs):
+def pk_func(term,l,cosmo_funcs,k1,zz=0,t=None,sigma=None,n=None,kernels=None,mu_grid=None,window=None,**kwargs):
     """Convenience function to call power spectrum terms in a standardised format. Wrapper function.
     Kwargs currently just deals with fNL shit, fNL_loc,fNL_orth etc
+    t: line of sight of the analytic terms - None for the midpoint in the monopole and x1 in the rest, see lib.utils.los_t
     l can be a list of multipoles; kernels e.g. ['N','I'] add the numeric-mu signal computed once across l
     window = (dr, k_f) puts the kernels' integrated terms through the bin's radial window - see numeric_mu.pk.get_int_window"""
 
@@ -30,6 +32,7 @@ def pk_func(term,l,cosmo_funcs,k1,zz=0,t=0,sigma=None,n=None,kernels=None,mu_gri
         # then call recursively for each term
         return sum(pk_func(x,l,cosmo_funcs,k1,zz=zz,t=t,sigma=sigma,n=n,**kwargs) for x in term)
 
+    t = los_t(t,l)
     if sigma is not None:# the closed forms damp P by exp(-(k mu sigma)^2/2) - one field's - so sqrt(2) for both, as numeric_mu.pk
         sigma = np.sqrt(2)*sigma
 
@@ -52,7 +55,7 @@ def pk_func(term,l,cosmo_funcs,k1,zz=0,t=0,sigma=None,n=None,kernels=None,mu_gri
     return getattr(pk_class, f'l{l}')(*args)
 
 
-def pk_kernel_multipoles(kernels, ln, cosmo_funcs, k1, zz=0, t=0, sigma=None, mu_grid=None, window=None, **kwargs):
+def pk_kernel_multipoles(kernels, ln, cosmo_funcs, k1, zz=0, t=None, sigma=None, mu_grid=None, window=None, **kwargs):
     """numeric-mu signal multipoles for kernels e.g. ['N','LP','I'] - get P(k,mu) once then project each l
     kwargs (fNL, shape, ...) reach the kernels themselves - see numeric_mu.kernels.K1"""
     from cosmo_wap.numeric_mu import pk as numeric_mu_pk
@@ -81,7 +84,7 @@ class GRI: #for all Integrated GR
     integrated relativistic terms, IxI + IxS
     """
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None,n=128):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None,n=128):
         return pk.IntInt.l0(cosmo_funcs,k1,zz,t,sigma,n)+pk.IntNPP.l0(cosmo_funcs,k1,zz,t,sigma,n)
     @staticmethod
     def l1(cosmo_funcs,k1,zz=0,t=0,sigma=None,n=128):
@@ -101,7 +104,7 @@ class GR: #for all Integrated GR
     All relativistic terms, GRI + GRL
     """
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None,n=128):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None,n=128):
         return pk.GRI.l0(cosmo_funcs,k1,zz,t,sigma,n)+pk.GRL.l0(cosmo_funcs,k1,zz,t,sigma)
     @staticmethod
     def l1(cosmo_funcs,k1,zz=0,t=0,sigma=None,n=128):
@@ -127,7 +130,7 @@ class ISW:#for all ISW
     ISW
     """
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None):
         return pk.ISWxISW.l0(cosmo_funcs,k1,zz,t,sigma)+pk.LxISW.l0(cosmo_funcs,k1,zz,t,sigma)+pk.TDxISW.l0(cosmo_funcs,k1,zz,t,sigma)+pk.ISWxNPP.l0(cosmo_funcs,k1,zz,t,sigma)
     @staticmethod
     def l1(cosmo_funcs,k1,zz=0,t=0,sigma=None):

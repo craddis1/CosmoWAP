@@ -110,14 +110,14 @@ Analytically-derived multipole expressions are also available in ``pk.int`` and 
 
 .. class:: pk.int.IntNPP
 
-   RSD x Integrated (single line-of-sight integral).
+   RSD x Integrated (single line-of-sight integral). Always about the midpoint, whatever ``t`` is.
 
-   .. method:: l0(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
+   .. method:: l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128)
    .. method:: l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
    .. method:: l2(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
    .. method:: l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
    .. method:: l4(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
-   .. method:: l(l, cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, n_mu=16)
+   .. method:: l(l, cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128, n_mu=16)
 
       Generic l-th multipole via numeric :math:`\mu` integration.
 
@@ -130,15 +130,15 @@ Analytically-derived multipole expressions are also available in ``pk.int`` and 
    Integrated x Integrated (double line-of-sight integral).
 
    .. method:: l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True)
-   .. method:: l1(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True)
-   .. method:: l2(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True)
-   .. method:: l3(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True)
-   .. method:: l4(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, fast=True)
-   .. method:: l(l, cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, n_mu=16)
+   .. method:: l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True)
+   .. method:: l2(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True)
+   .. method:: l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True)
+   .. method:: l4(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, fast=True)
+   .. method:: l(l, cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128, n_mu=16)
 
       Generic l-th multipole via numeric :math:`\mu` integration.
 
-   .. method:: mu(mu, cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128)
+   .. method:: mu(mu, cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128)
 
       Full :math:`P(k, \mu)`.
 

@@ -12,7 +12,7 @@ class NPP:
         return D1**2* Pk*(b1 + f*mu**2)*(f*mu**2 + xb1)
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(NPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
@@ -25,7 +25,7 @@ class GR1:
         return 1j*D1**2*Pk*mu*(-b1*xgr1 + f*mu**2*(gr1 - xgr1) + gr1*xb1)/k1
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(GR1.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
@@ -38,7 +38,7 @@ class GR2:
         return D1**2*Pk*(b1*xgr2 + f*mu**2*(gr2 + xgr2) + gr1*mu**2*xgr1 + gr2*xb1)/k1**2
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(GR2.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
@@ -50,7 +50,7 @@ class GRX:
         return D1**2*Pk*(1j*gr1*k1*mu*xgr2 + gr2*(-1j*k1*mu*xgr1 + xgr2))/k1**4
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(GRX.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 

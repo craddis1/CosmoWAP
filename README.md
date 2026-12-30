@@ -28,8 +28,7 @@ To enable realistic forecasts, the associated machinery has been built around th
 ## [Documentation](https://cosmowap.readthedocs.io/en/latest/)
 
 > [!NOTE]
-> Note this is still in progress as this is an evolving repo!
-> Occasionally parts will be outdated and will contain deprecated methods.
+> CosmoWAP is actively developed - if something in the docs looks out of date, please open an issue.
 
 ## Installation
 

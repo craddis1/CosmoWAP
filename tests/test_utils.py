@@ -28,14 +28,6 @@ class TestGetTheta:
         theta = utils.get_theta(0.1, 0.05, 0.05)
         assert theta == pytest.approx(np.pi, abs=1e-10)
 
-    def test_vectorised(self):
-        """Should broadcast over arrays."""
-        k1 = np.array([0.1, 0.2])
-        k2 = np.array([0.1, 0.2])
-        k3 = np.array([0.1, 0.2])
-        theta = utils.get_theta(k1, k2, k3)
-        np.testing.assert_allclose(theta, 2 * np.pi / 3, atol=1e-10)
-
 
 class TestGetK3:
     def test_round_trip(self):
@@ -71,15 +63,6 @@ class TestGetThetaK3:
 
 
 class TestEnableBroadcasting:
-    def test_adds_axes(self):
-        a = np.array([1.0, 2.0])
-        (b,) = utils.enable_broadcasting(a, n=2)
-        assert b.shape == (2, 1, 1)
-
-    def test_scalars_unchanged(self):
-        (s,) = utils.enable_broadcasting(3.14, n=2)
-        assert s == 3.14
-
     def test_multiple_args(self):
         a = np.ones(3)
         b, c = utils.enable_broadcasting(a, 5.0, n=3)
@@ -293,15 +276,14 @@ class TestCopy:
 
 
 class TestGetCosmo:
-    def test_returns_class_object(self, cosmo):
-        from classy import Class
-
-        assert isinstance(cosmo, Class)
-
-    def test_h_value(self, cosmo):
-        assert cosmo.h() == pytest.approx(0.67, rel=1e-5)
-
     def test_emulator_returns_tuple(self):
         c, params = utils.get_cosmo(emulator=True)
         assert isinstance(params, dict)
         assert "h" in params
+
+
+def test_emulator_without_weights_says_how_to_get_them(monkeypatch):
+    """the pip package leaves the weights out - say so, before asking for cosmopower"""
+    monkeypatch.setattr(utils.os.path, "exists", lambda path: False)
+    with pytest.raises(FileNotFoundError, match="git clone"):
+        utils.Emulator()

@@ -5,6 +5,8 @@ from cosmo_wap.lib.angular_integrate import legendre
 from cosmo_wap.lib import utils
 
 
+# the exported integrands are P(k,-mu) = P(k,mu)* in the convention of the rest of the code, f(x) = int e^{ik.x} f(k) with
+# field 1 at +k (2511.09466 eqs 2.2, 2.14) - so mu is conjugated and the odd multipoles change sign where they are called
 class LxNPP(BaseInt):
     @staticmethod
     def mu_integrand(xd,mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128):
@@ -27,17 +29,17 @@ class LxNPP(BaseInt):
     @staticmethod
     def mu(mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
         """2D P(k,mu) power spectra"""
-        return BaseInt.single_int(LxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div)
+        return np.conj(BaseInt.single_int(LxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div))
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(LxNPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n ,n_mu=n_mu)
 
     ############################ Seperate Multipoles - with analytic mu integration #################################
 
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, remove_div=False):
         return BaseInt.single_int(LxNPP.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
@@ -76,7 +78,7 @@ class LxNPP(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(LxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(LxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l1_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -150,7 +152,7 @@ class LxNPP(BaseInt):
         return expr
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(LxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(LxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l3_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -245,17 +247,17 @@ class TDxNPP(BaseInt):
     @staticmethod
     def mu(mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
         """2D P(k,mu) power spectra"""
-        return BaseInt.single_int(TDxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div)
+        return np.conj(BaseInt.single_int(TDxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div))
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(TDxNPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n ,n_mu=n_mu)
 
     ############################ Seperate Multipoles - with analytic mu integration #################################
 
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, remove_div=False):
         return BaseInt.single_int(TDxNPP.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
@@ -294,7 +296,7 @@ class TDxNPP(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(TDxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(TDxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l1_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -357,7 +359,7 @@ class TDxNPP(BaseInt):
         return expr
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(TDxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(TDxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l3_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -430,17 +432,17 @@ class ISWxNPP(BaseInt):
     @staticmethod
     def mu(mu,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
         """2D P(k,mu) power spectra"""
-        return BaseInt.single_int(ISWxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div)
+        return np.conj(BaseInt.single_int(ISWxNPP.mu_integrand, mu, cosmo_funcs, k1, zz, t, sigma, n=n, remove_div=remove_div))
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None, n=128,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(ISWxNPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n ,n_mu=n_mu)
 
     ############################ Seperate Multipoles - with analytic mu integration #################################
 
     @staticmethod
-    def l0(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=False):
+    def l0(cosmo_funcs, k1, zz=0, t=0.5, sigma=None, n=128, remove_div=False):
         return BaseInt.single_int(ISWxNPP.l0_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
@@ -479,7 +481,7 @@ class ISWxNPP(BaseInt):
 
     @staticmethod
     def l1(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(ISWxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(ISWxNPP.l1_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l1_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):
@@ -542,7 +544,7 @@ class ISWxNPP(BaseInt):
         return expr
 
     def l3(cosmo_funcs, k1, zz=0, t=0, sigma=None, n=128, remove_div=True):
-        return BaseInt.single_int(ISWxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
+        return -BaseInt.single_int(ISWxNPP.l3_integrand, cosmo_funcs, k1, zz, t=t, sigma=sigma, n=n, remove_div=remove_div)
 
     @staticmethod
     def l3_integrand(xd,cosmo_funcs, k1, zz=0, t=0, sigma=None):

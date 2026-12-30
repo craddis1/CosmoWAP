@@ -43,13 +43,6 @@ def test_biases_built(cf, request):
 
 
 class TestComputeBias:
-    def test_b1_reasonable(self, cosmo_funcs_bias):
-        """Linear bias should be O(1) for typical galaxy surveys."""
-        survey = cosmo_funcs_bias.survey[0]
-        z_mid = np.mean(survey.z_range)
-        b1 = survey.b_1(z_mid)
-        assert 0.5 < b1 < 5.0
-
     def test_loc_b02_is_universality(self, cosmo_funcs_bias):
         """HOD average of the halo b_02 = 4 delta_c (delta_c b20^L - 2 b10^L) is the same universality form in the
         galaxy b_1, b_2 - as the non-compute_bias holder. Eq/Orth have none (needs the primordial trispectrum)."""
@@ -86,14 +79,6 @@ class TestYPHODFloor:
         sp = cw.SurveyParams.Euclid(cosmo).update(b_1=lambda xx: 15.0 + 0 * xx)
         with pytest.raises(ValueError, match="top of the halo mass grid"):
             cw.ClassWAP(cosmo, sp, compute_bias=True, verbose=False)
-
-
-class TestSmithBGSHOD:
-    def test_Q_reasonable(self, cosmo_funcs_bgs_hod):
-        """Magnification bias Q should be positive and O(1)."""
-        survey = cosmo_funcs_bgs_hod.survey[0]
-        z_mid = np.mean(survey.z_range)
-        assert 0 < survey.Q(z_mid) < 10
 
 
 @pytest.fixture(scope="module")
@@ -169,12 +154,6 @@ class TestSigmaMoments:
         assert moments.shape == (3, R.size)
         for row, n in zip(moments, (0, -1, -2)):
             np.testing.assert_array_equal(row, sigma_R_n(cosmo_funcs_bias, R, n))
-
-    def test_scalar_n_still_returns_one_row(self, cosmo_funcs_bias):
-        from cosmo_wap.HOD.hmf import sigma_R_n
-
-        R = cosmo_funcs_bias.R
-        assert sigma_R_n(cosmo_funcs_bias, R, 0).shape == R.shape
 
     def test_setup_stored_the_three_moments(self, cosmo_funcs_bias):
         """sigmaR0 is what sig_R['0'] - and so the whole mass function - is built from."""

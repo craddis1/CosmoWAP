@@ -38,15 +38,15 @@ TRI = (np.array([0.08]), np.array([0.12]), np.array([np.pi / 4]))
 
 
 class TestBkFuncFoG:
-    @pytest.mark.parametrize("ell", [0, 2])
-    @pytest.mark.parametrize("term", FOG_TERMS)
+    @pytest.mark.parametrize("term,ell", [(term, l + dl) for term, l in FOG_TERMS.items() for dl in (0, 2)])
     def test_sigma_zero_matches_analytic(self, cosmo_funcs_png, zz, term, ell):
         """Undamped, the numerical route must return the analytic multipole."""
         k1, k2, theta = TRI
         args = (term, ell, cosmo_funcs_png, k1, k2)
         damped = bk.bk_func(*args, theta=theta, zz=zz, sigma=0.0)
         analytic = bk.bk_func(*args, theta=theta, zz=zz)
-        np.testing.assert_allclose(np.real(damped), analytic, rtol=RTOL)
+        assert np.all(analytic != 0)
+        np.testing.assert_allclose(damped, analytic, rtol=RTOL)
 
     @pytest.mark.parametrize("term,ell", FOG_TERMS.items())
     def test_sigma_damps(self, cosmo_funcs_png, zz, term, ell):

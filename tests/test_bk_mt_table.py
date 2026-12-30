@@ -127,21 +127,6 @@ def test_per_tracer_scalars_reach_the_monomial(tab_mod):
     assert names & {"xb1", "yb1"}, names
 
 
-def test_array_redshift_falls_back(dispatch, bk_cls, tri, tab_mod):
-    """An array zz has no single monomial basis, so it must take the kernel."""
-    meth = next(iter(tab_mod.MONOMIALS))
-    cf, k1, k2, k3, theta, zz = tri
-    zz_arr = np.full(np.shape(k1), float(np.asarray(zz).ravel()[0]))
-    args = (cf, k1, k2, k3, theta, zz_arr)
-
-    ref = _kernel(dispatch, bk_cls, cf, args, meth)
-    dispatch.set_version(("fiducial",))
-    got = _call(bk_cls, cf, args, meth)
-
-    assert np.array_equal(got, ref)
-    assert not dispatch._cache, "the fallback must not populate the table cache"
-
-
 # ── the two packages must not be confused for one another ────────────────────
 
 

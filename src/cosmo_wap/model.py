@@ -67,8 +67,10 @@ class Model:
                      that fit the kernels - WA1, RR1, WA2, RR2, WARR, and WAGR, RRGR once 'LP' is in; or any of the
                      blocks WS_BLOCKS and groups WS_GROUPS ('WA', 'RR', 'WS1', 'WS2', 'WS', 'WSGR'), as a list to
                      combine. Needs the same kernels on every field (the analytic terms are not split by field)
-    t:               line of sight of the power spectrum's wide-separation terms, d = (1-t) x1 + t x2: 0 at x1 (default),
-                     the end point - as FFT estimators, and the integrated kernels' - 0.5 the midpoint, 1 at x2. The
+    t:               line of sight of the power spectrum's wide-separation terms, d = (1-t) x1 + t x2: 0 at x1,
+                     the end point - as FFT estimators, and the integrated kernels' - 0.5 the midpoint, 1 at x2. None
+                     (default) is the midpoint for the monopole and x1 for the rest - but x1 for all of them in pk_mu
+                     and through a survey window, which mixes multipoles and so needs them about one line of sight. The
                      kernels are leading order in r/d, so t does not change them
     r, s:            the bispectrum's, d = r x1 + s x2 + (1-r-s) x3: 0, 0 at x3 (default), as bk_func and the forecasts
     sigma:           FoG damping, as pk_func (and bk_func - exp(-(k_i mu_i sigma)^2/2) on each field)
@@ -88,7 +90,7 @@ class Model:
         kernels2=None,
         kernels3=None,
         wide_separation=False,
-        t=0,
+        t=None,
         r=0,
         s=0,
         sigma=None,
@@ -127,40 +129,52 @@ class Model:
                   way"""
         if window is not None:
             self._check_window(window, zz, l, k)
-            P = self.pk(window.k_in, window.ells_in, zz, by_order=True)
+            P = self._pk_orders(window.k_in, window.ells_in, zz, self._one_t)
             parts = {n: window({n: Pn}) for n, Pn in P.items()} if by_order else {0: window(P)}
             return _order_out(parts, l, by_order)
-        ells = _ells(l)
+        return _order_out(self._pk_orders(k, _ells(l), zz, self.t), l, by_order)
+
+    @property
+    def _one_t(self):
+        """a single line of sight for every multipole"""
+        return 0 if self.t is None else self.t
+
+    def _pk_orders(self, k, ells, zz, t):
+        """P_l by order, {n: (len(ells), len(k))} - t None for each multipole's default, utils.los_t"""
         k = np.atleast_1d(np.asarray(k, dtype=float))
         GL = self.kwargs.get("GL", True)
         mu, weights = numeric_pk.get_mu_grid(self.n_mu, self.kwargs.get("delta", 0.1), GL)
-        P = {
-            n: np.array([numeric_pk.project_multipole(Pmu, mu, weights, ell, k, GL=GL) for ell in ells])
-            for n, Pmu in self._pk_mu_orders(k, mu, zz).items()
+        ts = [utils.los_t(t, ell) for ell in ells]
+        Pmu = self._pk_mu_orders(k, mu, zz, set(ts))
+        return {
+            n: np.array(
+                [numeric_pk.project_multipole(Pmu[ti][n], mu, weights, ell, k, GL=GL) for ti, ell in zip(ts, ells)]
+            )
+            for n in Pmu[ts[0]]
         }
-        return _order_out(P, l, by_order)
 
     def pk_mu(self, k, mu, zz=0):
         """P(k, mu), shape (len(k), len(mu)). The wide-separation terms use their full angular polynomials and
         FoG damps the total. With integrated kernels avoid mu = 0 itself - see numeric_mu.pk.get_mu"""
-        return sum(self._pk_mu_orders(k, mu, zz).values())
+        return sum(self._pk_mu_orders(k, mu, zz, [self._one_t])[self._one_t].values())
 
-    def _pk_mu_orders(self, k, mu, zz):
+    def _pk_mu_orders(self, k, mu, zz, ts):
+        """{t: {n: P(k, mu)}} for each line of sight in ts - the kernels, which do not depend on it, computed once"""
         k = np.atleast_1d(np.asarray(k, dtype=float))
         mu = np.atleast_1d(np.asarray(mu, dtype=float))
         kk = k[:, None]
         with self.cosmo_funcs.unpack_cache():
-            P = {
-                0: numeric_pk.get_mu_window(
-                    mu, self.kernels, self.kernels2, self.cosmo_funcs, kk, zz, **self.los, **self.kwargs
-                )
-            }
-            for block in self.wide_separation:
-                n = WS_ORDER[block]
-                P[n] = P.get(n, 0) + getattr(pk, block).mu(mu, self.cosmo_funcs, kk, zz, t=self.t)
+            P0 = numeric_pk.get_mu_window(
+                mu, self.kernels, self.kernels2, self.cosmo_funcs, kk, zz, **self.los, **self.kwargs
+            )
+            P = {t: {0: P0} for t in ts}
+            for t, Pt in P.items():
+                for block in self.wide_separation:
+                    n = WS_ORDER[block]
+                    Pt[n] = Pt.get(n, 0) + getattr(pk, block).mu(mu, self.cosmo_funcs, kk, zz, t=t)
         if self.sigma is not None:  # exp(-(k mu sigma)^2/2) on each field, as numeric_mu.pk.project_multipole
             fog = np.exp(-((kk * mu) ** 2) * self.sigma**2)
-            P = {n: Pn * fog for n, Pn in P.items()}
+            P = {t: {n: Pn * fog for n, Pn in Pt.items()} for t, Pt in P.items()}
         return P
 
     def xi(
@@ -180,26 +194,28 @@ class Model:
         SurveyWindow.xi)."""
         opts = dict(n_k=n_k, n_kc=n_kc, k_min=k_min, kr_taper=kr_taper, k_ir=k_ir, n_gl=n_gl)
         if window is None:
-            return _order_out(self._xi_orders(r, _ells(l), zz, r_edges, by_order=by_order, **opts), l, by_order)
+            return _order_out(
+                self._xi_orders(r, _ells(l), zz, r_edges, t=self.t, by_order=by_order, **opts), l, by_order
+            )
         if r_edges is not None:
             raise ValueError("With a window xi takes points r - the window's terms are evaluated at points.")
         self._check_window(window, zz, l)
-        P = self.pk(window.k_in, window.ells_in, zz, by_order=True)
-        xi = self._xi_orders(r, window.ells_in, zz, None, k_split=k_split, **opts)
+        P = self._pk_orders(window.k_in, window.ells_in, zz, self._one_t)
+        xi = self._xi_orders(r, window.ells_in, zz, None, t=self._one_t, k_split=k_split, **opts)
         if by_order:
             parts = {n: window.xi({n: x}, r, {n: P[n]}, k_split) for n, x in xi.items()}
         else:
             parts = {0: window.xi(xi, r, P, k_split)}
         return _order_out(parts, l, by_order)
 
-    def _xi_orders(self, r, ells, zz, r_edges, n_k, n_kc, k_min, kr_taper, k_ir, n_gl, k_split=None, by_order=True):
+    def _xi_orders(self, r, ells, zz, r_edges, t, n_k, n_kc, k_min, kr_taper, k_ir, n_gl, k_split=None, by_order=True):
         """xi by order, {n: (len(ells), len(r))} - with k_split only P's part above it,
         P (1 - hankel.window(k, k_split, 2 k_split)), for SurveyWindow.xi to add the rest.
         by_order=False sums the orders first, {0: xi} - the transform is linear, so one per l instead of one per order"""
         k_max = self.cosmo_funcs.K_MAX
         k = np.geomspace(k_min, k_max, n_k)
         kc = k if n_kc is None else np.geomspace(k_min, k_max, n_kc)
-        P = self.pk(kc, ells, zz, by_order=True)
+        P = self._pk_orders(kc, ells, zz, t)
         if not by_order:
             P = {0: sum(P.values())}
         if n_kc is not None:

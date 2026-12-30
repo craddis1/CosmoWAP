@@ -25,14 +25,14 @@ class _NPP:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_NPP.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None):
         Pk,f,D1,b1,xb1 = cosmo_funcs.unpack_pk(k1,zz)
 
         if sigma is not None:
@@ -96,7 +96,7 @@ class _GR1:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_GR1.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
@@ -152,14 +152,14 @@ class _GR2:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_GR2.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None):
         Pk,f,D1,b1,xb1,gr1,gr2,xgr1,xgr2 = cosmo_funcs.unpack_pk(k1,zz,GR=True)
 
         if sigma is not None:
@@ -225,14 +225,14 @@ class _Loc:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16,fNL=1,fNL_loc=None,**kwargs):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16,fNL=1,fNL_loc=None,**kwargs):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_Loc.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu,fNL=fNL,fNL_loc=fNL_loc)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None,fNL=1,fNL_loc=None,**kwargs):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None,fNL=1,fNL_loc=None,**kwargs):
         Pk,f,D1,b1,xb1,bE01,Mk1,xbE01 = cosmo_funcs.unpack_pk(k1,zz,fNL_type='Loc')
         fNL = fNL if fNL_loc is None else fNL_loc
         bE01, xbE01 = fNL*bE01, fNL*xbE01
@@ -311,14 +311,14 @@ class _Eq:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16,fNL=1,fNL_eq=None,**kwargs):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16,fNL=1,fNL_eq=None,**kwargs):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_Eq.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu,fNL=fNL,fNL_eq=fNL_eq)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None,fNL=1,fNL_eq=None,**kwargs):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None,fNL=1,fNL_eq=None,**kwargs):
         Pk,f,D1,b1,xb1,bE01,Mk1,xbE01 = cosmo_funcs.unpack_pk(k1,zz,fNL_type='Eq')
         fNL = fNL if fNL_eq is None else fNL_eq
         bE01, xbE01 = fNL*bE01, fNL*xbE01
@@ -397,14 +397,14 @@ class _Orth:
         return expr
 
     @staticmethod
-    def l(l,cosmo_funcs, k1, zz=0, t=0, sigma=None,n_mu=16,fNL=1,fNL_orth=None,**kwargs):
+    def l(l,cosmo_funcs, k1, zz=0, t=None, sigma=None,n_mu=16,fNL=1,fNL_orth=None,**kwargs):
         """Returns lth multipole with numeric mu integration over P(k,mu) power spectra"""
         return legendre(_Orth.mu,l,cosmo_funcs, k1, zz, t=t, sigma=sigma,n_mu=n_mu,fNL=fNL,fNL_orth=fNL_orth)
 
     ################################### Regular Multipoles #############################################################
 
     @staticmethod
-    def l0(cosmo_funcs,k1,zz=0,t=0,sigma=None,fNL=1,fNL_orth=None,**kwargs):
+    def l0(cosmo_funcs,k1,zz=0,t=0.5,sigma=None,fNL=1,fNL_orth=None,**kwargs):
         Pk,f,D1,b1,xb1,bE01,Mk1,xbE01 = cosmo_funcs.unpack_pk(k1,zz,fNL_type='Orth')
         fNL = fNL if fNL_orth is None else fNL_orth
         bE01, xbE01 = fNL*bE01, fNL*xbE01

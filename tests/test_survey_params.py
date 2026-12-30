@@ -6,23 +6,6 @@ import pytest
 import cosmo_wap as cw
 from cosmo_wap.survey_params import SurveyParams
 
-# ── Euclid survey basics ─────────────────────────────────────────────────────
-
-
-class TestEuclidInit:
-    def test_z_range_is_two_element(self, survey_params):
-        assert len(survey_params.z_range) == 2
-        assert survey_params.z_range[0] < survey_params.z_range[1]
-
-    def test_fsky_in_unit_interval(self, survey_params):
-        assert 0 < survey_params.f_sky <= 1
-
-    def test_bias_and_number_density_positive(self, survey_params):
-        z = np.linspace(*survey_params.z_range, 20)
-        assert np.all(survey_params.b_1(z) > 0)
-        assert np.all(survey_params.n_g(z) > 0)
-
-
 # ── update() ─────────────────────────────────────────────────────────────────
 
 
@@ -55,11 +38,11 @@ class TestBFSplit:
         np.testing.assert_allclose(n_sum, n_total, rtol=0.02)
 
 
-# ── Other surveys ────────────────────────────────────────────────────────────
+# ── Every survey ─────────────────────────────────────────────────────────────
 
 
-class TestOtherSurveys:
-    @pytest.fixture(scope="class", params=["SKAO1", "SKAO2", "DM_part"])
+class TestSurveys:
+    @pytest.fixture(scope="class", params=["Euclid", "SKAO1", "SKAO2", "DM_part"])
     @classmethod
     def survey(cls, request, cosmo):
         cls = getattr(SurveyParams, request.param)

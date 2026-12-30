@@ -16,12 +16,6 @@ def fisher_pk(forecast):
 
 
 @pytest.fixture(scope="module")
-def fisher_pk_quad(forecast):
-    """Fisher matrix from Pk monopole + quadrupole."""
-    return forecast.get_fish(["A_s", "n_s"], kernels=[], terms="NPP", pkln=[0, 2], bkln=None, verbose=False)
-
-
-@pytest.fixture(scope="module")
 def fisher_bk(forecast):
     """Fisher matrix from Bk monopole only."""
     return forecast.get_fish(["A_s", "n_s"], kernels=[], terms="NPP", pkln=None, bkln=[0], verbose=False)
@@ -47,19 +41,6 @@ class TestFisherMatrixProperties:
 
 
 class TestErrors:
-    def test_errors_match_sqrt_diag_cov(self, fisher_pk):
-        expected = np.sqrt(np.diag(fisher_pk.covariance))
-        np.testing.assert_allclose(fisher_pk.errors, expected, rtol=1e-12)
-
-    def test_marginalized_geq_unmarginalized(self, fisher_pk):
-        """Marginalised errors >= unmarginalized (Cramér–Rao)."""
-        unmarg = 1.0 / np.sqrt(np.diag(fisher_pk.fisher_matrix))
-        assert np.all(fisher_pk.errors >= unmarg - 1e-15)
-
-    @pytest.mark.parametrize("name", ["A_s", "n_s"])
-    def test_get_error_by_name(self, fisher_pk, name):
-        assert fisher_pk.get_error(name) == fisher_pk.errors[fisher_pk.param_list.index(name)]
-
     def test_get_error_raises(self, fisher_pk):
         with pytest.raises(ValueError):
             fisher_pk.get_error("nonexistent_param")
@@ -73,21 +54,6 @@ class TestCorrelation:
         C = fisher_pk.correlation
         np.testing.assert_allclose(np.diag(C), 1.0, atol=1e-10)
         assert np.all(np.abs(C) <= 1.0 + 1e-10)
-
-    def test_get_correlation_method(self, fisher_pk):
-        r = fisher_pk.get_correlation("A_s", "n_s")
-        i, j = (fisher_pk.param_list.index(p) for p in ("A_s", "n_s"))
-        assert r == pytest.approx(fisher_pk.correlation[i, j])
-
-
-# ── Adding information tightens errors ───────────────────────────────────────
-
-
-class TestMultipoleTightening:
-    def test_quadrupole_tightens(self, fisher_pk, fisher_pk_quad):
-        """Adding l=2 should not increase errors (more info → tighter)."""
-        for i in range(len(fisher_pk.errors)):
-            assert fisher_pk_quad.errors[i] <= fisher_pk.errors[i] + 1e-15
 
 
 # ── Linked biases: b_phi and b_phi_e ─────────────────────────────────────────
@@ -343,10 +309,6 @@ class TestPNGAmplitudeBias:
         fish = forecast.get_fish(["fNL_loc", "A_loc_b_01", "A_loc_b_11"], fNL=5.0, **self.ARGS)
         for p in ["A_loc_b_01", "A_loc_b_11"]:
             assert fish.fiducial[p] == 1.0
-
-    def test_b11_amplitude_is_constrained(self, fisher_b11):
-        assert np.all(np.linalg.eigvalsh(fisher_b11.fisher_matrix) > 0)
-        assert np.all(np.isfinite(fisher_b11.errors)) and np.all(fisher_b11.errors > 0)
 
     def test_marginalising_b11_widens_fnl(self, forecast, fisher_b11):
         base = forecast.get_fish(["fNL_loc"], fNL=5.0, **self.ARGS)

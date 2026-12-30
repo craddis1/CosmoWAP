@@ -238,8 +238,6 @@ class Emulator:
     """
 
     def __init__(self):
-        import cosmopower as cp
-
         # Define the path to the data file relative to the script location
         # Note: __file__ refers to the location of the file this code is in.
         try:
@@ -247,6 +245,16 @@ class Emulator:
         except NameError:
             # Fallback for interactive environments like Jupyter notebooks
             module_dir = os.getcwd()
+
+        # the weights are too large for the pip package, so only a clone has them
+        for name in ("PKLIN_NN", "PKNLBOOST_NN"):
+            if not os.path.exists(os.path.join(module_dir, f"../data_library/{name}.pkl")):
+                raise FileNotFoundError(
+                    f"The emulator weights ({name}.pkl) are not in the pip package - emulator=True needs CosmoWAP"
+                    " installed from a git clone, see https://cosmowap.readthedocs.io/en/latest/install.html"
+                )
+
+        import cosmopower as cp
 
         # Load pre-trained NN models and k-modes
         self.Pk = cp.cosmopower_NN(restore=True, restore_filename=os.path.join(module_dir, "../data_library/PKLIN_NN"))
@@ -686,11 +694,19 @@ def _lacks(cls, meth):
     return func is None or getattr(func, "__name__", "") == "empty_array_func"
 
 
+def los_t(t, l):
+    """the power spectrum's line of sight d = (1-t) x1 + t x2 for multipole l - t itself, or with None the default:
+    the midpoint for the monopole, the end point x1 for the rest"""
+    if t is None:
+        return 0.5 if l == 0 else 0
+    return t
+
+
 def _project_mu(cls, m=0):
     """pk: lx from cls's mu polynomial - legendre damps exp(-(k mu sigma)^2), lx exp(-(k mu sigma)^2/2) with
     pk_func's sqrt(2) sigma"""
     if hasattr(cls, "l"):
-        return lambda l, m, cosmo_funcs, k1, zz=0, t=0, sigma=None: cls.l(
+        return lambda l, m, cosmo_funcs, k1, zz=0, t=None, sigma=None: cls.l(
             l, cosmo_funcs, k1, zz, t, None if sigma is None else sigma / np.sqrt(2)
         )
 

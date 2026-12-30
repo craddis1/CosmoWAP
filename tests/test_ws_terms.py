@@ -2,7 +2,7 @@
 
 pk: each class's multipoles against its own mu(), with and without FoG, and the two-tracer swap symmetry RR2.l0 used
 to break. bk: WA2.l2 (MathWAP's export was wrong) against the exact projection of the angle-dependent form, that
-projection against numerical integration, bk_mt with one tracer against bk, and FoG -> undamped as sigma -> 0.
+projection against numerical integration, and bk_mt with one tracer against bk. FoG on the bk terms is in test_bk_multipoles.
 """
 
 import numpy as np
@@ -11,7 +11,6 @@ from scipy.special import eval_legendre
 
 from cosmo_wap import bk, bk_mt, pk
 from cosmo_wap.bk import WS_
-from cosmo_wap.bk.combined import bk_func
 
 K = np.array([0.003, 0.02, 0.1])
 TRI = dict(k1=np.array([0.02, 0.05, 0.08]), k2=np.array([0.015, 0.04, 0.05]), theta=np.array([2.0, 1.2, 2.6]))
@@ -82,9 +81,3 @@ def test_bk_mt_one_tracer_matches_bk(cosmo_funcs, term):
             rtol=1e-9,
             atol=1e-20,
         )
-
-
-def test_bk_fog_tends_to_undamped(cosmo_funcs):
-    plain = bk_func("WSGR", 2, cosmo_funcs, **TRI, zz=1.0)
-    damped = bk_func("WSGR", 2, cosmo_funcs, **TRI, zz=1.0, sigma=1e-3)
-    np.testing.assert_allclose(damped, plain, rtol=1e-6)
